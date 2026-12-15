@@ -1,23 +1,40 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#060b14">
 <title>Long Conquest</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;600&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;1,600;1,700&family=Cinzel:wght@600;800&family=Inter:wght@400;600&display=swap">
 <link rel="stylesheet" href="style.css"></head><body>
-<main>
-<header><h1>Long Conquest</h1><span id="me" class="dim"></span><button id="out" hidden>Sign out</button></header>
-<p id="note" aria-live="polite">Loading the world…</p>
-<form class="row" id="auth" hidden><input id="email" type="email" required placeholder="Email" aria-label="Email" autocomplete="email"><input id="password" type="password" required minlength="8" placeholder="Password (8+ characters)" aria-label="Password" autocomplete="current-password"><button class="main">Sign in</button><button type="button" id="signup">Create account</button></form>
-<div id="game" hidden>
-<div class="row" id="namebox" hidden><input id="name" maxlength="18" placeholder="Nation leader name" aria-label="Nation leader name"><button class="main" id="setname">Save name</button></div>
-<div class="row" id="joinrow" hidden><button class="main" id="join">Get a random country</button></div>
-<p id="quiz" hidden></p>
-<div class="map"><svg id="svg" viewBox="0 0 1000 500" aria-label="World map"><g id="lands"></g><g id="over"></g></svg>
-<div class="zoom"><button id="zi" aria-label="Zoom in">+</button><button id="zo" aria-label="Zoom out">−</button></div></div>
-<div id="legend"></div>
-<nav class="row" id="tabs"></nav>
-<section id="panel"></section>
-</div>
+<div id="app">
+<header id="hud"><h1>Long Conquest</h1><div id="me" aria-label="Your resources"></div><button id="out" hidden>Sign out</button></header>
+<main id="stage">
+  <div id="mapbox">
+    <canvas id="water"></canvas><canvas id="land"></canvas><canvas id="live" role="img" aria-label="Animated world map. Tap a country to see it."></canvas>
+    <p id="quiz" hidden></p>
+    <div id="toasts" aria-live="polite"></div>
+    <div id="legend"></div>
+    <div id="ctl">
+      <button id="zi" title="Zoom in" aria-label="Zoom in">+</button>
+      <button id="zo" title="Zoom out" aria-label="Zoom out">−</button>
+      <button id="home" title="Go to my capital" aria-label="Go to my capital">★</button>
+      <button id="globe" title="Whole world" aria-label="Show the whole world">◎</button>
+      <button id="big" title="Bigger map" aria-label="Bigger map" aria-pressed="false">⛶</button>
+      <button id="gear" title="Map layers" aria-label="Map layers" aria-expanded="false">☰</button>
+    </div>
+    <div id="layers" hidden></div>
+  </div>
+  <aside id="side">
+    <p id="note" aria-live="polite">Loading the world…</p>
+    <form id="auth" hidden><h2>Enter the war room</h2><input id="email" type="email" required placeholder="Email" aria-label="Email" autocomplete="email"><input id="password" type="password" required minlength="8" placeholder="Password (8+ characters)" aria-label="Password" autocomplete="current-password"><div class="row"><button class="main">Sign in</button><button type="button" id="signup">Create account</button></div></form>
+    <div id="game" hidden>
+      <div class="row" id="namebox" hidden><input id="name" maxlength="18" placeholder="Nation leader name" aria-label="Nation leader name"><button class="main" id="setname">Save name</button></div>
+      <div class="row" id="joinrow" hidden><button class="main big" id="join">Get a random country</button></div>
+      <nav id="tabs"></nav>
+      <section id="panel"></section>
+    </div>
+  </aside>
 </main>
+</div>
 <script>const SUPABASE_URL='https://ubsanbohymnfpkrgulho.supabase.co',SUPABASE_KEY='sb_publishable_wP07A0i3_5TNZs69PZi_Zw_AUpmMR6W';</script>
-<script src="supabase.js"></script><script src="map.js"></script><script src="engine.js"></script><script src="app.js"></script>
+<script src="supabase.js"></script><script src="map.js"></script><script src="geo.js"></script><script src="icons.js"></script><script src="engine.js"></script><script src="gfx.js"></script><script src="app.js"></script>
 </body></html>

@@ -1,5 +1,4 @@
 const $=id=>document.getElementById(id);
-const el=(t,a={},p)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',t);for(const k in a)e.setAttribute(k,a[k]);p&&p.appendChild(e);return e};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 let uid='you',canWrite=true,owner=false,world={start:Date.now(),speed:1,banned:[],hall:[]},players={},ready=false,S=null,ver=0,cache='',sel=null,tab='Country',quiz=null,queue=Promise.resolve();
 
@@ -7,11 +6,10 @@ const f=n=>Math.floor(n),dur=hours=>{const s=Math.max(0,hours*3600/world.speed);
 const btn=(label,o,extra='')=>`<button data-o="${esc(JSON.stringify(o))}" ${extra}>${esc(label)}</button>`;
 const opt=(v,l)=>`<option value="${esc(v)}">${esc(l)}</option>`;
 const h3=t=>`<h3>${t}</h3>`,p_=(t,c='')=>`<p class="${c}">${t}</p>`,row=(...x)=>`<div class="row">${x.join('')}</div>`;
-const who=id=>S.P[id]?`<span class="dot" style="background:${S.P[id].color||'#888'}"></span>${esc(S.P[id].name)}`:'Unclaimed';
+const who=id=>S.P[id]?`<span class="dot" style="background:${S.P[id].color||'#888'};color:${S.P[id].color||'#888'}"></span>${esc(S.P[id].name)}`:'Unclaimed';
 const units=u=>MOBILE.concat('missile','shield','nuke').filter(k=>u[k]>0).map(k=>`${U[k].n} ${u[k]}`).join(', ')||'no units';
 const list=items=>items.length?`<ul>${items.map(i=>`<li>${i}</li>`).join('')}</ul>`:p_('Nothing yet.','dim');
 
-const paths=MAP.map((m,i)=>{const p=el('path',{d:m.d,class:'c'},$('lands'));p.dataset.i=i;el('title',{},p).textContent=m.n;return p});
 const mine=()=>S.c.map((x,i)=>i).filter(i=>S.c[i].o===uid);
 function visible(i){const x=S.c[i],me=S.P[uid];if(!me||me.joined===null)return true;
   return x.o===uid||(x.o&&S.friends(uid,x.o))||[...MAP[i].l,...MAP[i].s].some(j=>S.c[j].o===uid)||me.intel[x.o]>S.h}
@@ -20,8 +18,8 @@ function countryTab(){
   if(sel===null)return p_('Tap a country on the map. Gold dashed borders show where it can reach.','dim');
   const x=S.c[sel],m=MAP[sel],me=S.P[uid],see=visible(sel),o=x.o===uid;
   let h=h3(esc(m.n))+p_(`${who(x.o)}${x.o&&S.P[x.o].capital===sel?' (capital)':''}. ${x.ter}, ${weatherAt(sel,S.h)}, ${seasonAt(S.h)}.`);
-  const t=stats(m.n),stars=n=>n?'●'.repeat(n):'none';h+=p_(`Wealth ${stars(t[0])} &nbsp; People ${stars(t[1])} &nbsp; Oil ${stars(t[2])} &nbsp; Metal ${stars(t[3])}${underdog(m.n)?' &nbsp; Underdog':''}`,'dim');
-  h+=see?`<div class="grid">${MOBILE.concat('missile','shield','nuke').filter(k=>x.u[k]>0).map(k=>`<div title="${U[k].role}"><b>${f(x.u[k])}</b> ${U[k].n}</div>`).join('')||'No troops'}</div>`+p_(`Factories ${x.fac}, infrastructure ${x.infra}, forts ${x.fort}, trenches ${x.trench}, veterancy ${x.vet}, population ${x.pop}, happiness ${f(x.happy)}`,'dim'):p_('Fog of war. Send spies or get a border next to it.','dim');
+  const t=stats(m.n),stars=n=>n?`<span class="pips">${'●'.repeat(n)}</span>`:'none';h+=p_(`Wealth ${stars(t[0])} &nbsp; People ${stars(t[1])} &nbsp; Oil ${stars(t[2])} &nbsp; Metal ${stars(t[3])}${underdog(m.n)?' &nbsp; Underdog':''}`,'dim');
+  h+=see?`<div class="grid" style="${tint(x.o)}">${MOBILE.concat('missile','shield','nuke').filter(k=>x.u[k]>0).map(k=>`<div class="troop" title="${U[k].role}">${icon(k)}<span><b>${f(x.u[k])}</b><small>${U[k].n}</small></span></div>`).join('')||'No troops'}</div>`+p_(`Factories ${x.fac}, infrastructure ${x.infra}, forts ${x.fort}, trenches ${x.trench}, veterancy ${x.vet}, population ${x.pop}, happiness ${f(x.happy)}`,'dim'):p_('Fog of war. Send spies or get a border next to it.','dim');
   if(!o&&me&&me.intel[x.o]>S.h)h+=p_('Spies report their stance: '+STANCE[x.st]);
   if(x.sick>S.h)h+=p_('Pandemic here.');if(x.fallout>S.h)h+=p_('Radioactive fallout, no income.');if(x.block)h+=p_('Blockaded by '+who(x.block.id));
   if(!canWrite||!me||me.joined===null||!mine().length)return h;
@@ -33,7 +31,7 @@ function countryTab(){
   }
   const reach=mine().filter(j=>j!==sel&&([...MAP[j].l,...MAP[j].s].includes(sel)||[...MAP[j].l,...MAP[j].s].some(k=>MAP[k].l.includes(sel))));
   if(reach.length){
-    h+=h3(o||(x.o&&S.friends(uid,x.o))?'Move troops here':'Attack')+`<label>From <select id="from">${reach.map(j=>opt(j,MAP[j].n)).join('')}</select></label><div class="grid">${MOBILE.map(k=>`<label>${U[k].n} (<span data-have="${k}">${S.c[reach[0]].u[k]||0}</span>)<input type="number" min="0" id="u_${k}" placeholder="0"></label>`).join('')}</div>`;
+    h+=h3(o||(x.o&&S.friends(uid,x.o))?'Move troops here':'Attack')+`<label>From <select id="from">${reach.map(j=>opt(j,MAP[j].n)).join('')}</select></label><div class="grid">${MOBILE.map(k=>`<label><span class="t">${icon(k)}<span>${U[k].n} (<span data-have="${k}">${S.c[reach[0]].u[k]||0}</span>)</span></span><input type="number" min="0" id="u_${k}" placeholder="0"></label>`).join('')}</div>`;
     h+=row(`<select id="tac" aria-label="Tactic">${Object.entries(TACTIC).map(a=>opt(...a)).join('')}</select>`);
     h+=row('<button data-a="all">Fill all attackers</button>',`<select id="mode" aria-label="Attack type">${[['assault','Assault'],['siege','Siege (12 hours longer)'],['amphib','Amphibious landing'],['para','Paratroopers (needs jets)'],['blockade','Naval blockade'],['feint','Fake movement']].map(a=>opt(...a)).join('')}</select>`,`<select id="gen" aria-label="General">${opt('','No general')}${me.gens.map(g=>opt(g.id,`${g.name}, ${g.trait} ${g.lvl}`)).join('')}</select>`);
     h+=row('<button class="main" data-a="send">Send</button>','<button data-a="boost">Send with geography boost (+20%)</button>');
@@ -77,7 +75,7 @@ function warTab(){
   const me=S.P[uid],decoded=id=>me&&me.decoded[id]>S.h;
   const mv=S.moves.filter(m=>m.id===uid||S.c[m.to].o===uid||S.friends(uid,m.id)||decoded(m.id));
   return h3('Armies on the move')+list(mv.map(m=>`${who(m.id)}: ${esc(MAP[m.from].n)} to ${esc(MAP[m.to].n)}, ${m.id===uid||S.friends(uid,m.id)||decoded(m.id)?esc(units(m.u))+(m.fake?' (FAKE)':''):m.mode+', strength '+sum(m.u)}, ${dur(m.eta-S.h)}${m.ret?' (retreating)':''} ${m.id===uid&&!m.ret?btn(m.fake?'Cancel fake':'Retreat',{k:'retreat',key:m.key}):''}`))+
-  h3('Your battle reports')+list(S.reports.filter(r=>r.ids.includes(uid)).slice(-15).reverse().map(r=>`<b>${esc(r.title)}</b>, ${dur(S.h-r.t)} ago<br><span class="dim">${r.lines.map(esc).join('<br>')}</span>`))+
+  h3('Your battle reports')+list(S.reports.filter(r=>r.ids.includes(uid)).slice(-15).reverse().map(r=>{const e=S.fx.find(e=>e.k==='battle'&&e.t===r.t&&e.by===r.ids[0]&&e.vs===r.ids[1]);return`<b>${esc(r.title)}</b>, ${dur(S.h-r.t)} ago<br><span class="dim">${r.lines.map(esc).join('<br>')}</span>${e?`<br><button data-watch="${esc(e.key)}">▶ Watch</button>`:''}`}))+
   h3('World news')+list(S.news.filter(n=>!n.to||n.to===uid).slice(-50).reverse().map(n=>`${esc(n.s)} <span class="dim">${dur(S.h-n.t)} ago</span>`));
 }
 
@@ -100,11 +98,12 @@ function recordsTab(){
 
 function armyTab(){
   const total={},out={};S.c.forEach(x=>{if(x.o===uid)for(const k in x.u)total[k]=(total[k]||0)+x.u[k]});S.moves.forEach(m=>{if(m.id===uid&&!m.fake)for(const k in m.u)out[k]=(out[k]||0)+m.u[k]});
-  return h3('Your troops')+Object.entries(U).map(([k,d])=>`<div class="card"><b>${d.n}: ${(total[k]||0)+(out[k]||0)}</b>${out[k]?` <span class="dim">(${out[k]} marching)</span>`:''}<span>${d.role}</span><span class="dim">Attack ${d.a}, defense ${d.d}. Costs ${d.m} money, ${d.me} metal.${d.beats.length?' Bonus against '+d.beats.map(t=>U[t].n.toLowerCase()).join(', ')+'.':''}</span></div>`).join('')+
+  const bar=(label,v,color)=>`<span>${label} ${v}</span><i style="--w:${Math.min(100,v/24*100)}%;--c:${color}"></i>`;
+  return h3('Your troops')+`<div style="display:grid;gap:8px;${tint(uid)}">`+Object.entries(U).map(([k,d])=>`<div class="card unit">${icon(k)}<div><b>${d.n}: ${(total[k]||0)+(out[k]||0)}${out[k]?` <span class="dim">(${out[k]} marching)</span>`:''}</b><span>${d.role}</span>${d.a||d.d?`<span class="bars">${bar('Attack',d.a,'#ff7b54')}${bar('Defense',d.d,'#58c4ff')}</span>`:''}<span class="dim">Costs ${d.m} money, ${d.me} metal.${d.beats.length?' Bonus against '+d.beats.map(t=>U[t].n.toLowerCase()).join(', ')+'.':''}</span></div></div>`).join('')+'</div>'+
    h3('Tactics against stances')+list(['Flanking beats Dig in','Blitz beats Mobile reserve','Frontal push beats Counterattack','Dig in stops Frontal push','Mobile reserve stops Flanking','Counterattack stops Blitz']);
 }
 
-const GUIDE=[['Your nation','You get a random country. Rich, crowded and oil countries start with different armies and income. Poor ones get special forces, extra money and a tougher capital.'],['Strategy','Match your troops to what the enemy has: each type gets up to double strength against its targets. Pick a tactic that beats their stance, and use spies to see it. Hit one country from two sides within an hour for a pincer. Huge armies lose power on narrow ground.'],['Money','Resources arrive every hour on their own. Armies cost upkeep, big empires earn less per country and new conquests earn nothing for 12 hours.'],['Battles','Terrain, weather, season, forts, trenches, morale, veterancy, generals, war exhaustion and supply all change the result. Attacks from a country cut off from your capital lose 25%.'],['Attack types','Sieges wear down walls first. Amphibious landings are weak without navy. Paratroopers reach two countries away. Blockades stop income until a navy breaks them. Fake movements look real to others.'],['Keeping control','Unhappy countries revolt. Democracies vote every 3 days and unhappy dictators face coups.'],['Treaties','Attacking without declaring war counts as a betrayal. Vassals pay a fifth of their income.'],['World','Pandemics, disasters, world events and four seasons affect everyone. A season lasts 90 days.']];
+const GUIDE=[['Reading the map','Colored land is a player\'s empire. Burning orange borders are war fronts. A waving flag marks a capital. Marching columns, fleets and planes are armies on the way, and dashed lines show where they are headed. Cloudy dark areas are fog of war: you only see your own countries, your allies, your neighbors and whatever your spies mapped. Snow-capped peaks are mountain ranges. Drag to move, pinch or scroll to zoom in until you see each troop.'],['Your nation','You get a random country. Rich, crowded and oil countries start with different armies and income. Poor ones get special forces, extra money and a tougher capital.'],['Strategy','Match your troops to what the enemy has: each type gets up to double strength against its targets. Pick a tactic that beats their stance, and use spies to see it. Hit one country from two sides within an hour for a pincer. Huge armies lose power on narrow ground.'],['Money','Resources arrive every hour on their own. Armies cost upkeep, big empires earn less per country and new conquests earn nothing for 12 hours.'],['Battles','Terrain, weather, season, forts, trenches, morale, veterancy, generals, war exhaustion and supply all change the result. Attacks from a country cut off from your capital lose 25%.'],['Attack types','Sieges wear down walls first. Amphibious landings are weak without navy. Paratroopers reach two countries away. Blockades stop income until a navy breaks them. Fake movements look real to others.'],['Keeping control','Unhappy countries revolt. Democracies vote every 3 days and unhappy dictators face coups.'],['Treaties','Attacking without declaring war counts as a betrayal. Vassals pay a fifth of their income.'],['World','Pandemics, disasters, world events and four seasons affect everyone. A season lasts 90 days.']];
 const TABS={Country:countryTab,Army:armyTab,Nation:nationTab,Diplomacy:diploTab,War:warTab,Chat:chatTab,Records:recordsTab,Guide:()=>GUIDE.map(g=>h3(g[0])+p_(g[1])).join('')};
 
 let shown='';
@@ -119,25 +118,40 @@ function panel(force){
   [...$('tabs').children].forEach(b=>b.className=b.textContent===tab?'main':'');
 }
 
+const tint=id=>S.P[id]?.color?`--mine:${S.P[id].color}`:'';
+let flown=false,heard=null,heardSeason=null,hud='';
+const clock=()=>sb?serverNow():Date.now();
+const draw=()=>Gfx.update({S,uid,sel,near:sel===null||quiz?[]:[...MAP[sel].l,...MAP[sel].s],quiz:!!quiz,visible:ready?visible:()=>true,world,now:clock});
+/* before sign in, show a living empty world behind the form */
+function preview(){uid='you';sel=null;world={start:Date.now()-36e5,speed:1,banned:[],hall:[]};cache='';S=sim(world,{},Date.now(),MAP);draw();$('me').textContent='';hud='';$('legend').textContent=''}
+function toast(text,you){const d=document.createElement('div');d.className='toast'+(you?' you':'');d.textContent=text;$('toasts').append(d);setTimeout(()=>d.remove(),7000);while($('toasts').children.length>4)$('toasts').firstChild.remove()}
+function announce(){
+  if(heardSeason!==world.start){heardSeason=world.start;heard=null}
+  const items=S.news.filter(n=>!n.to||n.to===uid),key=n=>n.t.toFixed(5)+n.s,name=S.P[uid]?.name;
+  if(heard)items.filter(n=>!heard.has(key(n))).slice(-3).forEach(n=>{const you=n.to===uid||!!name&&n.s.includes(name);toast(n.s,you);if(you)Gfx.sound('alert')});
+  heard=new Set(items.map(key));
+}
+function resources(me,own){
+  let html='';
+  if(me&&own.length){const chip=(k,label)=>`<span class="chip" title="${label}">${icon(k)}${f(me[k])}${me.inc?`<small class="${me.inc[k]<0?'neg':''}">${me.inc[k]<0?'':'+'}${Math.round(me.inc[k])}/h</small>`:''}</span>`;
+    html=`<span class="chip" title="Countries held"><span class="dot" style="background:${me.color};color:${me.color}"></span>${own.length} held</span>`+chip('money','Money')+chip('food','Food')+chip('oil','Oil')+chip('metal','Metal')}
+  if(html!==hud){hud=html;$('me').innerHTML=html}
+}
 function render(force){
-  if(!ready)return;if(!$('svg').style.getPropertyValue('--fs')||$('svg').getAttribute('viewBox').endsWith(' 500'))view();
-  const now=sb?serverNow():Date.now(),key=ver+':'+f(now/(world.speed>1?1000:5000));
+  if(!ready)return;
+  const now=clock(),key=ver+':'+f(now/(world.speed>1?1000:5000));
   if(key!==cache){S=sim(world,players,now,MAP);cache=key}
-  const me=S.P[uid],own=mine(),near=sel===null||quiz?[]:[...MAP[sel].l,...MAP[sel].s];
-  paths.forEach((p,i)=>{const o=S.c[i].o;p.style.fill=!quiz&&o?S.P[o].color:'';p.setAttribute('class','c'+(i===sel&&!quiz?' sel':near.includes(i)?' near':''));p.firstChild.textContent=quiz?'':MAP[i].n});
-  const over=$('over');over.textContent='';
-  if(!quiz){
-    S.moves.forEach(m=>{const a=MAP[m.from].c,b=MAP[m.to].c,t=Math.min(1,Math.max(0,(S.h-m.start)/(m.eta-m.start)));
-      el('path',{d:`M${a}L${b}`,class:'move',stroke:S.P[m.id].color},over);el('text',{x:a[0]+(b[0]-a[0])*t,y:a[1]+(b[1]-a[1])*t},over).textContent='► '+(visible(m.from)?sum(m.u):'?')});
-    S.c.forEach((x,i)=>{if(x.o||i===sel)el('text',{x:MAP[i].c[0],y:MAP[i].c[1]},over).textContent=(x.o&&S.P[x.o].capital===i?'★ ':'')+(visible(i)?sum(x.u):'?')});
-  }
+  const me=S.P[uid],own=mine();
+  draw();announce();
+  if(!flown&&own.length){flown=true;Gfx.fly(me.capital??own[0])}
+  if(!own.length)flown=false;
   $('joinrow').hidden=!(canWrite&&!S.over&&!own.length&&!S.moves.some(m=>m.id===uid&&!m.fake));
-  const rate=k=>me.inc?` (${me.inc[k]<0?'':'+'}${Math.round(me.inc[k])}/h)`:'';
-  $('me').textContent=me&&own.length?`${own.length} held. Money ${f(me.money)}${rate('money')}, food ${f(me.food)}${rate('food')}, oil ${f(me.oil)}${rate('oil')}, metal ${f(me.metal)}${rate('metal')}`:'';
+  resources(me,own);
   if(quiz){const left=Math.ceil((quiz.end-Date.now())/1000);if(left<=0)answer(null);else $('quiz').textContent=`Find ${MAP[quiz.target].n} and tap it. ${left}s`}
   $('quiz').hidden=!quiz;
   panel(force===true);have();
-  $('legend').innerHTML=Object.values(S.P).filter(p=>p.color&&S.c.some(x=>x.o===p.id)).map(p=>`<span>${who(p.id)}${p.id===uid?' (you)':''}</span>`).join('');
+  const legend=Object.values(S.P).filter(p=>p.color&&S.c.some(x=>x.o===p.id)).map(p=>`<span>${who(p.id)}${p.id===uid?' (you)':''}</span>`).join('');
+  if($('legend').innerHTML!==legend)$('legend').innerHTML=legend;
 }
 
 /* Orders go to the server, which stamps the sender and time. */
@@ -164,7 +178,7 @@ const ACT={
   build:()=>order({k:'build',c:sel,u:$('unit').value,amt:+$('amt').value}),
   all:()=>{const x=S.c[+$('from').value];MOBILE.forEach(k=>$('u_'+k).value=k==='aa'?0:(k==='inf'?Math.floor((x.u[k]||0)*.8):x.u[k]||0))},
   send:()=>{const o=attack(false);if(o)order(o)},
-  boost:()=>{const o=attack(false);if(!o)return;const big=MAP.map((m,i)=>i).filter(i=>MAP[i].d.length>350);quiz={send:o,target:big[f(Math.random()*big.length)],end:Date.now()+15000};render(true);$('svg').scrollIntoView({behavior:'smooth',block:'center'})},
+  boost:()=>{const o=attack(false);if(!o)return;const big=MAP.map((m,i)=>i).filter(i=>MAP[i].d.length>350);quiz={send:o,target:big[f(Math.random()*big.length)],end:Date.now()+15000};render(true);Gfx.world()},
   missile:()=>order({k:'strike',w:'missile',from:+$('silo').value,to:sel}),
   nuke:b=>{if(armed!=='nuke'){armed='nuke';b.textContent='Tap again to launch';return}armed='';order({k:'strike',w:'nuke',from:+$('silo').value,to:sel})},
   give:b=>order({k:'give',who:b.dataset.who,res:$('res_'+b.dataset.who).value,amt:+$('give_'+b.dataset.who).value}),
@@ -176,30 +190,23 @@ const ACT={
     if(!sb){world={...world,start:Date.now(),speed};players={};ver++;render(true)}else admin('new_season',{new_speed:speed,winner:top?`${top[0]} with ${top[1]} countries`:''})}
 };
 $('panel').onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;b.blur();
-  if(b.dataset.o){order(JSON.parse(b.dataset.o))}else if(b.dataset.go){sel=+b.dataset.go;tab='Country';render(true)}else if(b.dataset.a)ACT[b.dataset.a](b)};
+  if(b.dataset.o){order(JSON.parse(b.dataset.o))}else if(b.dataset.go){sel=+b.dataset.go;tab='Country';render(true);Gfx.fly(sel)}else if(b.dataset.watch){const e=S.fx.find(e=>e.k==='battle'&&e.key===b.dataset.watch);if(e)Gfx.watch(e)}else if(b.dataset.a)ACT[b.dataset.a](b)};
 $('panel').onkeydown=e=>{if(e.key==='Enter'&&e.target.id==='msg')ACT.chat()};
 Object.keys(TABS).forEach(t=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>{tab=t;render(true)};$('tabs').append(b)});
 $('join').onclick=()=>order({k:'join'});
 $('panel').onchange=e=>{if(e.target.id==='from')have()};
 
-/* pan and zoom */
-const svg=$('svg'),V={x:0,y:0,w:1000},pts=new Map;let moved=0;
-function view(){V.w=Math.min(1000,Math.max(60,V.w));const b=svg.getBoundingClientRect(),h=V.w*(b.height/b.width||.5);
-  V.x=Math.min(1000-V.w,Math.max(0,V.x));V.y=h>500?(500-h)/2:Math.min(500-h,Math.max(0,V.y));
-  svg.setAttribute('viewBox',`${V.x} ${V.y} ${V.w} ${h}`);svg.style.setProperty('--fs',13*V.w/(b.width||1000)+'px')}
-function zoom(k,cx,cy){const b=svg.getBoundingClientRect();cx??=b.left+b.width/2;cy??=b.top+b.height/2;
-  const s=V.w/b.width,px=V.x+(cx-b.left)*s,py=V.y+(cy-b.top)*s,w=Math.min(1000,Math.max(60,V.w*k)),r=w/V.w;
-  V.x=px-(px-V.x)*r;V.y=py-(py-V.y)*r;V.w=w;view()}
-$('zi').onclick=()=>zoom(.6);$('zo').onclick=()=>zoom(1.6);
-svg.addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY>0?1.15:.87,e.clientX,e.clientY)},{passive:false});
-svg.onpointerdown=e=>{pts.set(e.pointerId,[e.clientX,e.clientY]);if(pts.size===1)moved=0;else moved=99;svg.setPointerCapture(e.pointerId)};
-svg.onpointermove=e=>{const p=pts.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];
-  if(pts.size===2){const o=[...pts].find(q=>q[0]!==e.pointerId)[1],was=Math.hypot(p[0]-o[0],p[1]-o[1]),is=Math.hypot(e.clientX-o[0],e.clientY-o[1]);if(is)zoom(was/is,(e.clientX+o[0])/2,(e.clientY+o[1])/2)}
-  else{V.x-=dx*V.w/svg.getBoundingClientRect().width;V.y-=dy*V.w/svg.getBoundingClientRect().width;view();moved+=Math.abs(dx)+Math.abs(dy)}
-  pts.set(e.pointerId,[e.clientX,e.clientY])};
-svg.onpointerup=e=>{pts.delete(e.pointerId);if(moved<8&&!pts.size){const t=document.elementFromPoint(e.clientX,e.clientY);if(t&&t.dataset.i){const i=+t.dataset.i;if(quiz)answer(i);else{sel=i;tab='Country';render(true)}}}};
-svg.onpointercancel=e=>pts.delete(e.pointerId);
-addEventListener('resize',view);view();
+/* map controls */
+Gfx.onTap(i=>{if(quiz)answer(i);else{if(!ready)return;sel=i;tab='Country';Gfx.sound('click');render(true);$('side').scrollTop=0}});
+$('zi').onclick=()=>Gfx.zoomAt(1.7);$('zo').onclick=()=>Gfx.zoomAt(1/1.7);
+$('globe').onclick=()=>Gfx.world();
+$('home').onclick=()=>{const own=S?mine():[];if(own.length)Gfx.fly(S.P[uid].capital??own[0]);else toast('You do not hold a country yet.')};
+$('big').onclick=()=>$('big').setAttribute('aria-pressed',$('app').classList.toggle('bigmap'));
+const LAYERS=[['names','Names'],['weather','Weather'],['night','Day and night'],['clouds','Clouds'],['sound','Sound'],['quality','High detail']];
+const isOn=k=>k==='quality'?Gfx.opts.quality==='high':Gfx.opts[k];
+function layers(){$('layers').innerHTML=LAYERS.map(([k,l])=>`<button data-l="${k}" aria-pressed="${!!isOn(k)}">${l}<b>${isOn(k)?'on':'off'}</b></button>`).join('')}
+$('gear').onclick=()=>{layers();$('layers').hidden=!$('layers').hidden;$('gear').setAttribute('aria-expanded',!$('layers').hidden)};
+$('layers').onclick=e=>{const k=e.target.closest('button')?.dataset.l;if(!k)return;Gfx.set(k,k==='quality'?(isOn(k)?'low':'high'):!isOn(k));layers();if(ready)render(true);else preview()};
 
 /* accounts and sync */
 async function all(table,season){let out=[];for(let from=0;;from+=1000){let q=sb.from(table).select('*');if(season)q=q.eq('season',season).order('id');const{data,error}=await q.range(from,from+999);if(error)throw error;out=out.concat(data);if(data.length<1000)return out}}
@@ -216,11 +223,12 @@ function refresh(){return loading||(loading=(async()=>{try{
 }catch(e){$('note').textContent='Cannot reach the server. Retrying.'}finally{loading=null}})())}
 async function enter(session){
   $('auth').hidden=!!session;$('game').hidden=!session;$('out').hidden=!session;
-  if(!session){ready=false;$('note').textContent='Sign in or create an account to play.';return}
+  if(!session){ready=false;preview();$('note').textContent='Sign in or create an account to play.';return}
   uid=session.user.id;await refresh();
 }
 function start(){
   if(location.search.includes('practice')||!window.supabase){ready=true;owner=true;$('auth').hidden=true;$('game').hidden=false;$('note').textContent='Practice mode: nothing here is saved or shared.';render(true);return}
+  preview();
   sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
   const creds=()=>({email:$('email').value.trim(),password:$('password').value});
   $('auth').onsubmit=async e=>{e.preventDefault();const{error}=await sb.auth.signInWithPassword(creds());$('note').textContent=error?error.message:''};

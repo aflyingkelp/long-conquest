@@ -51,7 +51,7 @@ const pair=(a,b)=>a<b?a+'+'+b:b+'+'+a;
 function sim(world,players,now,MAP){
   const gh=t=>(t-world.start)/H*world.speed,end=Math.min(gh(now),SEASON);
   const c=MAP.map((m,i)=>({o:null,u:{inf:20+12*stats(m.n)[1]+hash('n'+i)%25,aa:stats(m.n)[0],tank:2*Math.max(0,stats(m.n)[0]-2),art:stats(m.n)[1]},st:['dig','reserve','counter'][hash('st'+i)%3],occupied:0,hit:null,fac:0,infra:0,fort:0,trench:0,happy:70,pop:5+hash('p'+i)%20,vet:0,fallout:0,sick:0,ambush:0,block:null,ter:terrain(m.n)}));
-  const P={},moves=[],news=[],chat=[],reports=[],treaty={},offers=[],wars={},council=[],events=[];
+  const P={},moves=[],news=[],chat=[],reports=[],treaty={},offers=[],wars={},council=[],events=[],fx=[];
   const banned=new Set(world.banned||[]);
   let nukeBan=false,ceasefire=0;const worldSanction={};
   const say=(t,s,to)=>news.push({t,s,to});
@@ -143,6 +143,7 @@ function sim(world,players,now,MAP){
       x.u=scale(x.u,1-dLoss,'d'+m.key);x.vet=Math.min(3,x.vet+1);if(q){q.holds++;q.morale=Math.min(100,q.morale+2)}
       const back=c[m.from];if(back.o===m.id)addUnits(back,survivors);lose(m.id,x);
     }
+    fx.push({t:h,k:'battle',from:m.from,to:m.to,won,by:m.id,vs:def,mode:m.mode,key:m.key,u:atk,gone:dead});
     const title=p.name+(won?' took ':' was repelled from ')+name+(q?' ('+q.name+')':'');
     say(h,title);
     reports.push({t:h,ids:[m.id,def],title,lines:[`Terrain ${x.ter}, weather ${weatherAt(m.to,h)}, ${seasonAt(h)}`,
@@ -156,8 +157,8 @@ function sim(world,players,now,MAP){
     if(!from||!x||from.o!==o.id||!(from.u[w]>0)||o.from===o.to)return;
     if(x.o&&(friends(o.id,x.o)||has(o.id,x.o,'nap'))||ceasefire>h)return;
     if(w==='nuke'&&nukeBan){say(h,p.name+' defied the nuclear ban');p.money=Math.floor(p.money/2)}
-    from.u[w]--;const q=P[x.o];
-    if((x.u.shield||0)>0&&rnd('int',o.id,o.n)<Math.min(.85,.35*x.u.shield)){x.u.shield--;say(h,`Missile defense in ${MAP[o.to].n} stopped a ${w} from ${p.name}`);return}
+    from.u[w]--;const q=P[x.o],boom={t:h,k:w,from:o.from,to:o.to,by:o.id,vs:x.o,key:o.id+':'+o.n};fx.push(boom);
+    if((x.u.shield||0)>0&&rnd('int',o.id,o.n)<Math.min(.85,.35*x.u.shield)){x.u.shield--;boom.stopped=true;say(h,`Missile defense in ${MAP[o.to].n} stopped a ${w} from ${p.name}`);return}
     if(w==='nuke'){p.nukes++;x.u=scale(x.u,.1,'n'+o.n);x.fac=0;x.infra=0;x.fort=0;x.pop=Math.ceil(x.pop*.3);x.fallout=h+72;x.happy=5;
       for(const i of MAP[o.to].l){c[i].fallout=Math.max(c[i].fallout,h+24)}
       for(const k in P)P[k].morale=Math.max(0,P[k].morale-5);p.weary=Math.min(100,p.weary+30)}
@@ -214,7 +215,7 @@ function sim(world,players,now,MAP){
       const k=pool[hash(o.id+o.t)%pool.length],y=c[k];y.o=o.id;const[wealth,people,oil,metal]=stats(MAP[k].n),small=underdog(MAP[k].n);
       y.u={inf:50+20*people,tank:2*wealth,aa:wealth,art:2*people,sf:small?15:0};y.fac=wealth>=4?2:1;y.infra=1;y.happy=70;y.st='dig';
       if(p.joined===null){p.money=300+180*wealth+(small?250:0);p.oil=60+70*oil;p.metal=60+50*metal}
-      p.capital=k;if(p.joined===null)p.joined=h;else{p.money=Math.max(p.money,300);p.morale=60;p.weary=0}p.peak=Math.max(p.peak,1);say(h,p.name+' rose to power in '+MAP[k].n);return}
+      p.capital=k;fx.push({t:h,k:'join',to:k,by:o.id,key:o.id});if(p.joined===null)p.joined=h;else{p.money=Math.max(p.money,300);p.morale=60;p.weary=0}p.peak=Math.max(p.peak,1);say(h,p.name+' rose to power in '+MAP[k].n);return}
     if(p.joined===null)return;
         if(!alive(o.id))return;
     switch(o.k){
@@ -227,7 +228,7 @@ function sim(world,players,now,MAP){
       if(SEA.includes(o.u)&&!MAP[o.c].s.length)break;
       let price=d.m*(p.gov==='communism'?.85:1);if(o.u==='inf'&&p.pol.conscription)price*=.6;
       n=Math.min(n,Math.floor(p.money/price),d.me?Math.floor(p.metal/d.me):n,500);if(n<1)break;
-      p.money-=price*n;p.metal-=d.me*n;addUnits(x,{[o.u]:n});break}
+      p.money-=price*n;p.metal-=d.me*n;addUnits(x,{[o.u]:n});fx.push({t:h,k:'build',to:o.c,by:o.id,unit:o.u,secret:true,key:o.id+':'+o.n});break}
     case'improve':{if(!x||x.o!==o.id)break;const cost={fac:[200,40],infra:[150,20],fort:[120,30],trench:[40,0]}[o.what];if(!cost)break;
       const max={fac:5,infra:5,fort:3,trench:3}[o.what];if(x[o.what]>=max||p.money<cost[0]||p.metal<cost[1])break;p.money-=cost[0];p.metal-=cost[1];x[o.what]++;break}
     case'stance':if(x&&x.o===o.id&&STANCE[o.what])x.st=o.what;break;
@@ -263,7 +264,7 @@ function sim(world,players,now,MAP){
       const lands=owned(o.who);
       if(o.op==='scout'){p.intel[o.who]=h+24;say(h,`Spies mapped ${q.name}'s forces for 24 hours`,o.id)}
       else if(o.op==='decode'){p.decoded[o.who]=h+24;say(h,`Codes broken: you can read ${q.name}'s real orders and feints for 24 hours`,o.id)}
-      else if(o.op==='sabotage'){const t=lands.sort((a,b)=>c[b].fac-c[a].fac)[0];if(t!==undefined){c[t].fac=Math.max(0,c[t].fac-1);c[t].infra=Math.max(0,c[t].infra-1);say(h,`Sabotage hit ${MAP[t].n}`,o.who);say(h,`Sabotage succeeded in ${MAP[t].n}`,o.id)}}
+      else if(o.op==='sabotage'){const t=lands.sort((a,b)=>c[b].fac-c[a].fac)[0];if(t!==undefined){c[t].fac=Math.max(0,c[t].fac-1);c[t].infra=Math.max(0,c[t].infra-1);fx.push({t:h,k:'sabotage',to:t,by:o.id,vs:o.who,secret:true,key:o.id+':'+o.n});say(h,`Sabotage hit ${MAP[t].n}`,o.who);say(h,`Sabotage succeeded in ${MAP[t].n}`,o.id)}}
       else if(o.op==='assassinate'){if(q.gens.length&&rnd('as',o.id,o.n)<.6){const g=q.gens.shift();q.morale-=8;say(h,`${g.name} of ${q.name} was assassinated`)}else say(h,'The assassination failed',o.id)}
       break}
     }
@@ -298,7 +299,7 @@ function sim(world,players,now,MAP){
       else if(e===2){ids.forEach(i=>P[i].food+=150);say(h,'World event: record harvest')}
       else if(e===3){ids.forEach(i=>P[i].morale=Math.min(100,P[i].morale+10));say(h,'World event: world games lift every nation\'s morale')}}
     if(rnd('dis',h)<.04){const i=Math.floor(rnd('di',h)*c.length),x=c[i],kind=['earthquake','flood','drought','hurricane'][Math.floor(rnd('dk',h)*4)];
-      x.u=scale(x.u,.85,'dis'+h);x.happy=Math.max(0,x.happy-15);if(x.infra)x.infra--;if(x.o)say(h,`${kind[0].toUpperCase()+kind.slice(1)} struck ${MAP[i].n}`)}
+      fx.push({t:h,k:kind,to:i,key:'d'});x.u=scale(x.u,.85,'dis'+h);x.happy=Math.max(0,x.happy-15);if(x.infra)x.infra--;if(x.o)say(h,`${kind[0].toUpperCase()+kind.slice(1)} struck ${MAP[i].n}`)}
     if(rnd('pan',h)<.006){const i=Math.floor(rnd('pi',h)*c.length);c[i].sick=h+48;say(h,'A pandemic broke out in '+MAP[i].n)}
     const spread=[];
     c.forEach((x,i)=>{if(x.sick>h){x.u.inf=Math.floor((x.u.inf||0)*(1-.01/(1+tech(x.o,'medicine'))));
@@ -315,7 +316,7 @@ function sim(world,players,now,MAP){
         /* a country can only feed so large a garrison */
         const room=2500+600*x.infra+400*stats(MAP[i].n)[1];if(worth(x.u)>room)for(const k of MOBILE)if(x.u[k])x.u[k]-=Math.ceil(x.u[k]*.01);
         if(x.happy<25&&i!==p.capital&&rnd('rev',h,i)<(p.pol.censorship?.01:.03)){const garrison=(x.u.inf||0)+(x.u.sf||0)*3;
-          if(garrison<20+x.pop){x.o=null;x.u={inf:15+x.pop};x.happy=60;say(h,`Rebels took ${MAP[i].n} from ${p.name}`);continue}
+          if(garrison<20+x.pop){x.o=null;x.u={inf:15+x.pop};x.happy=60;fx.push({t:h,k:'revolt',to:i,key:'r'+i});say(h,`Rebels took ${MAP[i].n} from ${p.name}`);continue}
           x.u.inf=Math.floor((x.u.inf||0)*.9);x.happy+=10;say(h,`Troops crushed a revolt in ${MAP[i].n}`,id)}}
       if(e.lord&&P[e.lord])P[e.lord].money+=e.tax;
       if(p.money+money<0){p.morale-=1;lands.forEach(i=>{for(const k of MOBILE)if(k!=='inf'&&c[i].u[k]&&rnd('desert',h,i,k)<.1)c[i].u[k]--})}
@@ -346,6 +347,6 @@ function sim(world,players,now,MAP){
   run(end);
   for(const v of council)if(!v.done&&end-v.t>=12){v.done=true;pass(v,end)}
   Object.keys(P).filter(id=>P[id].joined!==null).sort((a,b)=>P[a].joined-P[b].joined||(a<b?-1:1)).forEach((id,i)=>{P[id].color=COLORS[i]||`hsl(${Math.round(i*137.5)%360} 75% 60%)`;const lands=owned(id);P[id].inc=lands.length?income(id,lands,end):null});
-  return{c,P,moves,news,chat,reports,treaty,offers,wars,council,complaints:events,h:end,over:gh(now)>=SEASON,nukeBan,ceasefire,friends,has,pair};
+  return{c,P,fx,moves,news,chat,reports,treaty,offers,wars,council,complaints:events,h:end,over:gh(now)>=SEASON,nukeBan,ceasefire,friends,has,pair};
 }
 if(typeof module!=='undefined')module.exports={sim,stats,underdog,worth,TACTIC,STANCE,COLORS,U,MOBILE,H,TECH,GOV,POL,GEN,ACH,weatherAt,seasonAt,SEASON};
