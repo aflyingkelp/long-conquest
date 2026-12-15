@@ -6,11 +6,10 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;1,600;1,700&family=Cinzel:wght@600;800&family=Inter:wght@400;600&display=swap">
 <link rel="stylesheet" href="style.css"></head><body>
 <div id="app">
-<header id="hud"><h1>Long Conquest</h1><div id="me" aria-label="Your resources"></div><button id="out" hidden>Sign out</button></header>
+<header id="hud"><h1>Long Conquest</h1><div id="me" aria-label="Your resources"></div><a id="learn" class="btn" href="?tutorial">Tutorial</a><button id="out" hidden>Sign out</button></header>
 <main id="stage">
   <div id="mapbox">
     <canvas id="water"></canvas><canvas id="land"></canvas><canvas id="live" role="img" aria-label="Animated world map. Tap a country to see it."></canvas>
-    <p id="quiz" hidden></p>
     <div id="toasts" aria-live="polite"></div>
     <div id="legend"></div>
     <div id="ctl">
@@ -36,5 +35,5 @@
 </main>
 </div>
 <script>const SUPABASE_URL='https://ubsanbohymnfpkrgulho.supabase.co',SUPABASE_KEY='sb_publishable_wP07A0i3_5TNZs69PZi_Zw_AUpmMR6W';</script>
-<script src="supabase.js"></script><script src="map.js"></script><script src="geo.js"></script><script src="icons.js"></script><script src="engine.js"></script><script src="gfx.js"></script><script src="app.js"></script>
+<script src="supabase.js"></script><script src="map.js"></script><script src="geo.js"></script><script src="icons.js"></script><script src="engine.js"></script><script src="tutorial.js"></script><script src="gfx.js"></script><script src="app.js"></script>
 </body></html>

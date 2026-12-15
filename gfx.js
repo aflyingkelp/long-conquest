@@ -55,6 +55,7 @@ function resize(){const r=box.getBoundingClientRect();if(!r.width)return false;
 new ResizeObserver(resize).observe(box);
 function fly(i,z){const b=bbox[i],fit=Math.min(W/Math.max(40,(b[2]-b[0])*3),Hh/Math.max(30,(b[3]-b[1])*3));
   goal.x=MAP[i].c[0];goal.y=MAP[i].c[1];goal.z=z||clamp(fit,minZ()*2.2,maxZ()*.7);vel.x=vel.y=0;limit(goal)}
+function look(x,y){goal.x=x;goal.y=y;goal.z=Math.max(goal.z,minZ()*5);vel.x=vel.y=0;limit(goal)}
 function zoomAt(k,sx=W/2,sy=Hh/2){const before=[(sx-W/2)/goal.z+goal.x,(sy-Hh/2)/goal.z+goal.y];goal.z=clamp(goal.z*k,minZ(),maxZ());
   goal.x=before[0]-(sx-W/2)/goal.z;goal.y=before[1]-(sy-Hh/2)/goal.z;limit(goal)}
 
@@ -424,6 +425,8 @@ function garrisons(t){const S=st.S,z=cam.z,rel=z/minZ(),taken=[];
   const order=MAP.map((m,i)=>i).filter(i=>S.c[i].o||i===st.sel||rel>4.5).sort((a,b)=>(b===st.sel)-(a===st.sel)||(S.c[b].o===st.uid)-(S.c[a].o===st.uid)||(!!S.c[b].o)-(!!S.c[a].o));
   for(const i of order){const x_=S.c[i],[x,y]=toScreen(...MAP[i].c);if(x<-80||y<-80||x>W+80||y>Hh+80)continue;
     const color=x_.o?S.P[x_.o].color:'#9fb4c4',see=st.visible(i),capital=x_.o&&S.P[x_.o].capital===i,detail=(rel>2.3&&x_.o)||rel>5.5||i===st.sel,s=clamp(9+z*1.1,11,24);
+    if(x_.o===st.uid){const p=(t*.9+i*.13)%1,rr=12+p*34;fx.strokeStyle=color;fx.globalAlpha=(1-p)*.9;fx.lineWidth=2.5;fx.beginPath();fx.ellipse(x,y,rr,rr*.6,0,0,TAU);fx.stroke();fx.globalAlpha=1;
+      if(rel<2.6){const by=y-(capital?44:24)+Math.sin(t*4+i)*3;fx.fillStyle=color;fx.strokeStyle='#07101a';fx.lineWidth=2;fx.beginPath();fx.moveTo(x,by+9);fx.lineTo(x-8,by-4);fx.lineTo(x+8,by-4);fx.closePath();fx.stroke();fx.fill()}}
     if(capital)flag(x-2,y-14,color,clamp(7+z*.8,9,19),t+i);
     if(see&&detail){
       /* buildings */
@@ -501,6 +504,16 @@ function armies(t,dt){const S=st.S,h=gameHour();
     for(let n=0;n<3;n++){const q=t*.6+n*TAU/3;put('navy',c.color,x+Math.cos(q)*r,y+Math.sin(q)*r*.6,16,0,Math.sin(q)>0?-1:1)}});
 }
 
+/* tutorial pointer: a bouncing arrow and ring on a country */
+let hintI=-1;
+function drawHint(t){if(hintI<0)return;const[x,y]=toScreen(...MAP[hintI].c),p=(t*1.2)%1,bob=Math.abs(Math.sin(t*4))*10;
+  fx.strokeStyle='#ffd35c';fx.globalAlpha=1-p;fx.lineWidth=3;fx.beginPath();fx.ellipse(x,y,16+p*40,(16+p*40)*.6,0,0,TAU);fx.stroke();fx.globalAlpha=1;
+  fx.fillStyle='#ffd35c';fx.strokeStyle='#07101a';fx.lineWidth=2.5;fx.beginPath();fx.moveTo(x,y-14-bob);fx.lineTo(x-13,y-38-bob);fx.lineTo(x+13,y-38-bob);fx.closePath();fx.stroke();fx.fill()}
+/* an arrow at the screen edge points home when your capital is off screen */
+function homing(t){const S=st.S,me=S.P[st.uid];if(!me||me.capital===null||S.c[me.capital].o!==st.uid)return;const[x,y]=toScreen(...MAP[me.capital].c);if(x>24&&y>24&&x<W-24&&y<Hh-24)return;
+  const cx=W/2,cy=Hh/2,a=Math.atan2(y-cy,x-cx),k=Math.min((W/2-30)/Math.abs(Math.cos(a)||1e-6),(Hh/2-30)/Math.abs(Math.sin(a)||1e-6)),px=cx+Math.cos(a)*k,py=cy+Math.sin(a)*k,bob=Math.sin(t*5)*3;
+  fx.save();fx.translate(px+Math.cos(a)*bob,py+Math.sin(a)*bob);fx.fillStyle='rgba(6,12,22,.9)';fx.strokeStyle=me.color;fx.lineWidth=2.5;fx.beginPath();fx.arc(0,0,17,0,TAU);fx.fill();fx.stroke();
+  fx.fillStyle='#ffd35c';star(0,0,8);fx.rotate(a);fx.fillStyle=me.color;fx.beginPath();fx.moveTo(26,0);fx.lineTo(18,-7);fx.lineTo(18,7);fx.closePath();fx.fill();fx.restore()}
 /* ---------- borders that are alive: selection, reach, war fronts, trade ---------- */
 function worldSpace(){const k=cam.z*dpr;fx.setTransform(k,0,0,k,live.width/2-cam.x*k+jx*dpr,live.height/2-cam.y*k+jy*dpr)}
 const screenSpace=()=>fx.setTransform(dpr,0,0,dpr,jx*dpr,jy*dpr);
@@ -546,7 +559,7 @@ function frame(now){requestAnimationFrame(frame);
   if(st&&st.S){
     if(!st.quiz)ambient(t);
     outlines(t);drawFog(t,now);
-    if(!st.quiz){effectsOnLand(t,dt);garrisons(t);armies(t,dt)}
+    if(!st.quiz){effectsOnLand(t,dt);garrisons(t);armies(t,dt);homing(t);drawHint(t)}
   }
   stepParts(dt);
   {const cur=acts;acts=[];for(const a of cur){a.t+=dt;if(a.t<0){acts.push(a);continue}if(a.once){a.once();continue}if(a.t>a.dur)continue;a.draw(a.t);acts.push(a)}}
@@ -556,7 +569,7 @@ function frame(now){requestAnimationFrame(frame);
 buildTiles();resize();requestAnimationFrame(frame);
 if(document.fonts)document.fonts.ready.then(()=>dirty=true);
 
-return{update,fly,zoomAt,sound,opts,
+return{update,fly,look,hint(i){hintI=i},zoomAt,sound,opts,
   set(k,v){opts[k]=v;store.set(k,typeof v==='boolean'?(k==='sound'?(v?'on':'off'):(v?'1':'0')):v);if(k==='sound'&&v)audio();if(k==='quality'){resize();lastWater=0}if(k==='night')lastNight=-1e9;dirty=true},
   onTap(fn){onTap=fn},
   world(){goal.z=minZ();goal.x=500;goal.y=287;limit(goal)},

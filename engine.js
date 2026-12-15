@@ -115,7 +115,6 @@ function sim(world,players,now,MAP){
     if(gen&&gen.trait==='attacker')A*=1.15+.05*gen.lvl;
     if(!(gen&&gen.trait==='logistician')&&!linked(m.id,m.from))A*=.75;
     A*=1+.07*Math.min(3,m.vet);
-    if(m.boost)A*=1.2;
     if(m.mode==='amphib')A*=atk.navy?1:.6;else if(m.sea)A*=.8;
     if(m.mode==='para')A*=.85;
     if(q&&m.surprise&&p.gov==='democracy')A*=.85;
@@ -149,7 +148,7 @@ function sim(world,players,now,MAP){
     reports.push({t:h,ids:[m.id,def],title,lines:[`Terrain ${x.ter}, weather ${weatherAt(m.to,h)}, ${seasonAt(h)}`,
       `Attack power ${Math.round(A)} against defense ${Math.round(D)}`,`${TACTIC[m.tac]} against ${STANCE[stance]}: ${outplay>0?'attacker outplayed the defense':outplay<0?'defender read the attack':'no advantage'}`,...(pincer?['Pincer attack from two directions, +20%']:[]),`Attackers lost ${dead} of ${before}${ambushed?' (ambushed on the way in)':''}`,
       won?`Defenders lost ${dbefore}, ${taken} of them captured`:`Defenders lost ${dbefore-sum(x.u)} of ${dbefore}`,
-      ...(m.boost?['Geography boost applied']:[])]});
+      ]});
   }
 
   function strike(o,h){
@@ -194,7 +193,7 @@ function sim(world,players,now,MAP){
     let surprise=false;
     if(hostile&&mode!=='move'){const w=wars[pair(o.id,t.o)];if(w===undefined||h-w<1){surprise=true;p.betrayals++;p.weary=Math.min(100,p.weary+10);if(w===undefined)wars[pair(o.id,t.o)]=h}}
     for(const k in u)a.u[k]-=u[k];
-    moves.push({id:o.id,from:o.from,to:o.to,u,mode,tac,sea:!byLand,start:h,eta:h+dur,key,gen:o.gen,vet:a.vet,surprise,boost:!!o.boost});
+    moves.push({id:o.id,from:o.from,to:o.to,u,mode,tac,sea:!byLand,start:h,eta:h+dur,key,gen:o.gen,vet:a.vet,surprise});
   }
 
   function pass(prop,h){
@@ -221,7 +220,7 @@ function sim(world,players,now,MAP){
     switch(o.k){
     case'go':launch(o,h);break;
     case'retreat':{const i=moves.findIndex(m=>m.id===o.id&&m.key===o.key);if(i<0)break;const m=moves[i];if(m.ret)break;
-      if(m.fake){moves.splice(i,1);break}const gone=h-m.start;[m.from,m.to]=[m.to,m.from];m.ret=true;m.mode='move';m.boost=false;m.start=h-Math.max(0,m.eta-m.start-gone);m.eta=h+gone;
+      if(m.fake){moves.splice(i,1);break}const gone=h-m.start;[m.from,m.to]=[m.to,m.from];m.ret=true;m.mode='move';m.start=h-Math.max(0,m.eta-m.start-gone);m.eta=h+gone;
       if(c[m.to].o!==o.id)moves.splice(i,1);break}
     case'build':{if(!x||x.o!==o.id||!U[o.u])break;const d=U[o.u];let n=Math.floor(o.amt);if(!(n>0))break;
       if(o.u==='nuke'&&tech(o.id,'nuclear')<2)break;if(!['inf','sf'].includes(o.u)&&!x.fac)break;

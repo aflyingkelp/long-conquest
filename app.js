@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-let uid='you',canWrite=true,owner=false,world={start:Date.now(),speed:1,banned:[],hall:[]},players={},ready=false,S=null,ver=0,cache='',sel=null,tab='Country',quiz=null,queue=Promise.resolve();
+let uid='you',canWrite=true,owner=false,world={start:Date.now(),speed:12,banned:[],hall:[]},players={},ready=false,S=null,ver=0,cache='',sel=null,tab='Country',queue=Promise.resolve();
 
 const f=n=>Math.floor(n),dur=hours=>{const s=Math.max(0,hours*3600/world.speed);return s<60?Math.ceil(s)+'s':s<3600?Math.ceil(s/60)+'m':s<172800?f(s/3600)+'h '+f(s%3600/60)+'m':f(s/86400)+' days'};
 const btn=(label,o,extra='')=>`<button data-o="${esc(JSON.stringify(o))}" ${extra}>${esc(label)}</button>`;
@@ -33,9 +33,9 @@ function countryTab(){
   if(reach.length){
     h+=h3(o||(x.o&&S.friends(uid,x.o))?'Move troops here':'Attack')+`<label>From <select id="from">${reach.map(j=>opt(j,MAP[j].n)).join('')}</select></label><div class="grid">${MOBILE.map(k=>`<label><span class="t">${icon(k)}<span>${U[k].n} (<span data-have="${k}">${S.c[reach[0]].u[k]||0}</span>)</span></span><input type="number" min="0" id="u_${k}" placeholder="0"></label>`).join('')}</div>`;
     h+=row(`<select id="tac" aria-label="Tactic">${Object.entries(TACTIC).map(a=>opt(...a)).join('')}</select>`);
-    h+=row('<button data-a="all">Fill all attackers</button>',`<select id="mode" aria-label="Attack type">${[['assault','Assault'],['siege','Siege (12 hours longer)'],['amphib','Amphibious landing'],['para','Paratroopers (needs jets)'],['blockade','Naval blockade'],['feint','Fake movement']].map(a=>opt(...a)).join('')}</select>`,`<select id="gen" aria-label="General">${opt('','No general')}${me.gens.map(g=>opt(g.id,`${g.name}, ${g.trait} ${g.lvl}`)).join('')}</select>`);
-    h+=row('<button class="main" data-a="send">Send</button>','<button data-a="boost">Send with geography boost (+20%)</button>');
-    h+=p_('Land takes 2 hours, sea 6, aircraft only or paratroopers 1. Declare war at least an hour ahead, or it counts as a surprise attack.','dim');
+    h+=row('<button data-a="all">Fill all attackers</button>',`<select id="mode" aria-label="Attack type">${[['assault','Assault'],['siege','Siege ('+dur(12)+' longer)'],['amphib','Amphibious landing'],['para','Paratroopers (needs jets)'],['blockade','Naval blockade'],['feint','Fake movement']].map(a=>opt(...a)).join('')}</select>`,`<select id="gen" aria-label="General">${opt('','No general')}${me.gens.map(g=>opt(g.id,`${g.name}, ${g.trait} ${g.lvl}`)).join('')}</select>`);
+    h+=row('<button class="main" data-a="send">Send</button>');
+    h+=p_(`Land trips take ${dur(2)}, sea ${dur(6)}, aircraft only or paratroopers ${dur(1)}. Declare war at least ${dur(1)} ahead, or it counts as a surprise attack.`,'dim');
     const silos=mine().filter(j=>S.c[j].u.missile>0||S.c[j].u.nuke>0);
     if(!o&&silos.length)h+=h3('Strike')+row(`<select id="silo" aria-label="Launch from">${silos.map(j=>opt(j,`${MAP[j].n} (${S.c[j].u.missile||0} missiles, ${S.c[j].u.nuke||0} nukes)`)).join('')}</select>`,'<button data-a="missile">Fire missile</button>','<button data-a="nuke">Drop nuke</button>');
   }else if(!o)h+=p_('None of your countries can reach it.','dim');
@@ -91,7 +91,7 @@ function recordsTab(){
   let h=(S.over?p_(`<b>Season over. Winner: ${ps[0]?who(ps[0].p.id):'nobody'}</b>`):p_(`Season ends in ${dur(SEASON-S.h)}.`))+h3('Powers and war records');
   h+=list(ps.map(({p,k})=>`${who(p.id)}${p.id===uid?' (you)':''}: ${k} countries, ${p.wins} wins, ${p.losses} losses, ${p.kills} kills, ${p.betrayals} betrayals<br><span class="dim">${ACH.filter(a=>a[2](p)).map(a=>a[0]).join(', ')||'No achievements yet'}</span> ${p.id!==uid?`<button data-a="report" data-who="${esc(p.id)}">Report</button>`:''}`));
   h+=h3('Achievements')+list(ACH.map(a=>`<b>${a[0]}</b>: ${a[1]}`))+h3('Past season winners')+list((world.hall||[]).map(esc));
-  if(owner){h+=h3('Owner controls')+row('<select id="speed" aria-label="Game speed"><option value="1">Normal speed</option><option value="60">Test speed (hours become minutes)</option></select>','<button data-a="reset">Start a new season</button>');
+  if(owner){h+=h3('Owner controls')+row('<select id="speed" aria-label="Game speed"><option value="12" selected>Fast: a battle takes about 10 minutes</option><option value="1">Slow: a battle takes 2 hours</option><option value="60">Test: a battle takes 2 minutes</option></select>','<button data-a="reset">Start a new season</button>');
     h+=list(S.complaints.map(c=>`${who(c.by)} reported ${who(c.who)}: ${esc(c.why)}`))+list(Object.entries(players).map(([id,p])=>`${esc(p.name||'?')} <button data-a="ban" data-who="${esc(id)}">${world.banned.includes(id)?'Unban':'Ban'}</button>`))}
   return h;
 }
@@ -99,7 +99,9 @@ function recordsTab(){
 function armyTab(){
   const total={},out={};S.c.forEach(x=>{if(x.o===uid)for(const k in x.u)total[k]=(total[k]||0)+x.u[k]});S.moves.forEach(m=>{if(m.id===uid&&!m.fake)for(const k in m.u)out[k]=(out[k]||0)+m.u[k]});
   const bar=(label,v,color)=>`<span>${label} ${v}</span><i style="--w:${Math.min(100,v/24*100)}%;--c:${color}"></i>`;
-  return h3('Your troops')+`<div style="display:grid;gap:8px;${tint(uid)}">`+Object.entries(U).map(([k,d])=>`<div class="card unit">${icon(k)}<div><b>${d.n}: ${(total[k]||0)+(out[k]||0)}${out[k]?` <span class="dim">(${out[k]} marching)</span>`:''}</b><span>${d.role}</span>${d.a||d.d?`<span class="bars">${bar('Attack',d.a,'#ff7b54')}${bar('Defense',d.d,'#58c4ff')}</span>`:''}<span class="dim">Costs ${d.m} money, ${d.me} metal.${d.beats.length?' Bonus against '+d.beats.map(t=>U[t].n.toLowerCase()).join(', ')+'.':''}</span></div></div>`).join('')+'</div>'+
+  const me=S.P[uid],lands=mine();
+  const where=lands.length?h3('Where your troops are')+lands.map(i=>{const x=S.c[i];return`<div class="card"><b>${esc(MAP[i].n)}${me.capital===i?' ★ capital':''}</b><span class="dim">${f(sum(x.u))} troops: ${esc(units(x.u))}</span><div class="row"><button data-go="${i}">Show on map</button></div></div>`}).join('')+S.moves.filter(m=>m.id===uid).map(m=>{const t=Math.min(1,Math.max(0,(S.h-m.start)/(m.eta-m.start||1))),a=MAP[m.from].c,b=MAP[m.to].c;return`<div class="card"><b>On the march: ${esc(MAP[m.from].n)} to ${esc(MAP[m.to].n)}</b><span class="dim">${m.fake?'FAKE: ':''}${esc(units(m.u))}, arrives in ${dur(m.eta-S.h)}</span><div class="row"><button data-look="${a[0]+(b[0]-a[0])*t},${a[1]+(b[1]-a[1])*t}">Show army</button></div></div>`}).join(''):'';
+  return where+h3('Your troops')+`<div style="display:grid;gap:8px;${tint(uid)}">`+Object.entries(U).map(([k,d])=>`<div class="card unit">${icon(k)}<div><b>${d.n}: ${(total[k]||0)+(out[k]||0)}${out[k]?` <span class="dim">(${out[k]} marching)</span>`:''}</b><span>${d.role}</span>${d.a||d.d?`<span class="bars">${bar('Attack',d.a,'#ff7b54')}${bar('Defense',d.d,'#58c4ff')}</span>`:''}<span class="dim">Costs ${d.m} money, ${d.me} metal.${d.beats.length?' Bonus against '+d.beats.map(t=>U[t].n.toLowerCase()).join(', ')+'.':''}</span></div></div>`).join('')+'</div>'+
    h3('Tactics against stances')+list(['Flanking beats Dig in','Blitz beats Mobile reserve','Frontal push beats Counterattack','Dig in stops Frontal push','Mobile reserve stops Flanking','Counterattack stops Blitz']);
 }
 
@@ -121,9 +123,9 @@ function panel(force){
 const tint=id=>S.P[id]?.color?`--mine:${S.P[id].color}`:'';
 let flown=false,heard=null,heardSeason=null,hud='';
 const clock=()=>sb?serverNow():Date.now();
-const draw=()=>Gfx.update({S,uid,sel,near:sel===null||quiz?[]:[...MAP[sel].l,...MAP[sel].s],quiz:!!quiz,visible:ready?visible:()=>true,world,now:clock});
+const draw=()=>Gfx.update({S,uid,sel,near:sel===null?[]:[...MAP[sel].l,...MAP[sel].s],quiz:false,visible:ready?visible:()=>true,world,now:clock});
 /* before sign in, show a living empty world behind the form */
-function preview(){uid='you';sel=null;world={start:Date.now()-36e5,speed:1,banned:[],hall:[]};cache='';S=sim(world,{},Date.now(),MAP);draw();$('me').textContent='';hud='';$('legend').textContent=''}
+function preview(){uid='you';sel=null;world={start:Date.now()-36e5,speed:12,banned:[],hall:[]};cache='';S=sim(world,{},Date.now(),MAP);draw();$('me').textContent='';hud='';$('legend').textContent=''}
 function toast(text,you){const d=document.createElement('div');d.className='toast'+(you?' you':'');d.textContent=text;$('toasts').append(d);setTimeout(()=>d.remove(),7000);while($('toasts').children.length>4)$('toasts').firstChild.remove()}
 function announce(){
   if(heardSeason!==world.start){heardSeason=world.start;heard=null}
@@ -147,9 +149,7 @@ function render(force){
   if(!own.length)flown=false;
   $('joinrow').hidden=!(canWrite&&!S.over&&!own.length&&!S.moves.some(m=>m.id===uid&&!m.fake));
   resources(me,own);
-  if(quiz){const left=Math.ceil((quiz.end-Date.now())/1000);if(left<=0)answer(null);else $('quiz').textContent=`Find ${MAP[quiz.target].n} and tap it. ${left}s`}
-  $('quiz').hidden=!quiz;
-  panel(force===true);have();
+  panel(force===true);have();if(Tut.active)Tut.tick();
   const legend=Object.values(S.P).filter(p=>p.color&&S.c.some(x=>x.o===p.id)).map(p=>`<span>${who(p.id)}${p.id===uid?' (you)':''}</span>`).join('');
   if($('legend').innerHTML!==legend)$('legend').innerHTML=legend;
 }
@@ -170,15 +170,13 @@ function order(o){
 }
 async function admin(fn,args){if(!sb)return;const{error}=await sb.rpc(fn,args);if(error)$('note').textContent=error.message;else await refresh()}
 
-const attack=(boost)=>{const u={};MOBILE.forEach(k=>u[k]=+$('u_'+k).value||0);if(!sum(u)){$('note').textContent='Choose how many units to send first.';return null}
-  $('note').textContent='';const g=$('gen').value;return{k:'go',from:+$('from').value,to:sel,u,mode:$('mode').value,tac:$('tac').value,gen:g===''?null:+g,boost}};
-function answer(i){const q=quiz;quiz=null;const ok=i===q.target;$('note').textContent=ok?'Correct. Your army gets +20%.':`That was not ${MAP[q.target].n}. The army left without a boost.`;order({...q.send,boost:ok});}
+const attack=()=>{const u={};MOBILE.forEach(k=>u[k]=+$('u_'+k).value||0);if(!sum(u)){$('note').textContent='Choose how many units to send first.';return null}
+  $('note').textContent='';const g=$('gen').value;return{k:'go',from:+$('from').value,to:sel,u,mode:$('mode').value,tac:$('tac').value,gen:g===''?null:+g}};
 let armed='';
 const ACT={
   build:()=>order({k:'build',c:sel,u:$('unit').value,amt:+$('amt').value}),
   all:()=>{const x=S.c[+$('from').value];MOBILE.forEach(k=>$('u_'+k).value=k==='aa'?0:(k==='inf'?Math.floor((x.u[k]||0)*.8):x.u[k]||0))},
-  send:()=>{const o=attack(false);if(o)order(o)},
-  boost:()=>{const o=attack(false);if(!o)return;const big=MAP.map((m,i)=>i).filter(i=>MAP[i].d.length>350);quiz={send:o,target:big[f(Math.random()*big.length)],end:Date.now()+15000};render(true);Gfx.world()},
+  send:()=>{const o=attack();if(o)order(o)},
   missile:()=>order({k:'strike',w:'missile',from:+$('silo').value,to:sel}),
   nuke:b=>{if(armed!=='nuke'){armed='nuke';b.textContent='Tap again to launch';return}armed='';order({k:'strike',w:'nuke',from:+$('silo').value,to:sel})},
   give:b=>order({k:'give',who:b.dataset.who,res:$('res_'+b.dataset.who).value,amt:+$('give_'+b.dataset.who).value}),
@@ -190,14 +188,14 @@ const ACT={
     if(!sb){world={...world,start:Date.now(),speed};players={};ver++;render(true)}else admin('new_season',{new_speed:speed,winner:top?`${top[0]} with ${top[1]} countries`:''})}
 };
 $('panel').onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;b.blur();
-  if(b.dataset.o){order(JSON.parse(b.dataset.o))}else if(b.dataset.go){sel=+b.dataset.go;tab='Country';render(true);Gfx.fly(sel)}else if(b.dataset.watch){const e=S.fx.find(e=>e.k==='battle'&&e.key===b.dataset.watch);if(e)Gfx.watch(e)}else if(b.dataset.a)ACT[b.dataset.a](b)};
+  if(b.dataset.o){order(JSON.parse(b.dataset.o))}else if(b.dataset.go){sel=+b.dataset.go;tab='Country';render(true);Gfx.fly(sel)}else if(b.dataset.look){const[x,y]=b.dataset.look.split(',').map(Number);Gfx.look(x,y)}else if(b.dataset.watch){const e=S.fx.find(e=>e.k==='battle'&&e.key===b.dataset.watch);if(e)Gfx.watch(e)}else if(b.dataset.a)ACT[b.dataset.a](b)};
 $('panel').onkeydown=e=>{if(e.key==='Enter'&&e.target.id==='msg')ACT.chat()};
 Object.keys(TABS).forEach(t=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>{tab=t;render(true)};$('tabs').append(b)});
 $('join').onclick=()=>order({k:'join'});
 $('panel').onchange=e=>{if(e.target.id==='from')have()};
 
 /* map controls */
-Gfx.onTap(i=>{if(quiz)answer(i);else{if(!ready)return;sel=i;tab='Country';Gfx.sound('click');render(true);$('side').scrollTop=0}});
+Gfx.onTap(i=>{if(!ready)return;sel=i;tab='Country';Gfx.sound('click');render(true);$('side').scrollTop=0});
 $('zi').onclick=()=>Gfx.zoomAt(1.7);$('zo').onclick=()=>Gfx.zoomAt(1/1.7);
 $('globe').onclick=()=>Gfx.world();
 $('home').onclick=()=>{const own=S?mine():[];if(own.length)Gfx.fly(S.P[uid].capital??own[0]);else toast('You do not hold a country yet.')};
@@ -227,7 +225,8 @@ async function enter(session){
   uid=session.user.id;await refresh();
 }
 function start(){
-  if(location.search.includes('practice')||!window.supabase){ready=true;owner=true;$('auth').hidden=true;$('game').hidden=false;$('note').textContent='Practice mode: nothing here is saved or shared.';render(true);return}
+  const tutorial=/[?&]tutorial/.test(location.search);
+  if(location.search.includes('practice')||tutorial||!window.supabase){ready=true;owner=!tutorial;if(tutorial){world={start:Date.now()-5000,speed:1200,banned:[],hall:[]};$('learn').hidden=true}$('auth').hidden=true;$('game').hidden=false;$('note').textContent=tutorial?'Test world: nothing here is saved.':'Practice mode: nothing here is saved or shared.';render(true);if(tutorial)Tut.begin();return}
   preview();
   sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
   const creds=()=>({email:$('email').value.trim(),password:$('password').value});

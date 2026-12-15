@@ -6,9 +6,9 @@ create table public.profiles (
 );
 create unique index profiles_name on public.profiles (lower(name));
 create table public.world (
-  id int primary key default 1 check (id = 1),
+  id int primary key default 12 check (id = 1),
   season bigint not null,
-  speed int not null default 1 check (speed in (1,60)),
+  speed int not null default 12 check (speed in (1,12,60)),
   owner uuid references auth.users on delete set null,
   hall jsonb not null default '[]'
 );

@@ -5,7 +5,7 @@ A slow multiplayer world domination game. Static site (GitHub Pages) with Supaba
 - `app.js` screens, accounts and sync
 - `schema.sql` database tables and access rules
 
-Open `index.html?practice` to try it alone without an account.
+Open `index.html?practice` to try it alone without an account, or `index.html?tutorial` for the guided tutorial (a fast test world).
 
 Setup: in Supabase, turn off Authentication > Sign In / Providers > Email > Confirm email (the built-in mailer only reaches project team members).
 The first account to save a name owns the world and can start new seasons.
