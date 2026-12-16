@@ -158,7 +158,7 @@ function sim(world,players,now,MAP){
     if(x.o&&(has(m.id,x.o,'nap')||ceasefire>h)){const back=c[m.from];if(back.o===m.id)addUnits(back,m.u);return}
     const active=battles.find(b=>b.to===m.to);
     if(active){
-      if(active.id===m.id){addUnits(active.atk,m.u);active.aw0+=worth(m.u);if(!active.pincer&&m.from!==active.from){active.pincer=true;active.modA*=1.2}say(h,p.name+' sent reinforcements to '+name);fx.push({t:h,k:'reinforce',to:m.to,by:m.id,key:m.key});return}
+      if(active.id===m.id){addUnits({u:active.atk},m.u);active.aw0+=worth(m.u);if(!active.pincer&&m.from!==active.from){active.pincer=true;active.modA*=1.2}say(h,p.name+' sent reinforcements to '+name);fx.push({t:h,k:'reinforce',to:m.to,by:m.id,key:m.key});return}
       moves.push({...m,eta:active.next+ROUND*ROUNDS+.001});return}
     const def=x.o,q=P[def];
     let atk={...m.u},ambushed=0;
