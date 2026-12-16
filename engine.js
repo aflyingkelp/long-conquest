@@ -17,6 +17,7 @@ const U={ /* attack, defense, money, metal, oil per move; beats = bonus against 
   nuke:{n:'Nukes',a:0,d:0,m:1000,me:150,o:0,beats:[],role:'Wipes out 90% of a country. Needs nuclear tech 2.'}};
 const TACTIC={frontal:'Frontal push',flank:'Flanking (slower)',blitz:'Blitz (faster)'};
 const STANCE={dig:'Dig in',reserve:'Mobile reserve',counter:'Counterattack'};
+const counterOf=tac=>Object.keys(STOPS).find(s=>STOPS[s]===tac);
 const BEATS={frontal:'counter',flank:'dig',blitz:'reserve'},STOPS={dig:'frontal',reserve:'flank',counter:'blitz'};
 const WIDTH={plains:5000,desert:5000,tundra:4000,island:3000,jungle:2200,mountain:2000};
 const value=(k,n)=>n*(U[k].m+2*U[k].me);
@@ -26,6 +27,7 @@ const STATS={'United States of America':[5,5,3,3],China:[5,5,2,3],India:[3,5,1,2
 const stats=name=>STATS[name]||[1+hash('w'+name)%2,1+hash('m'+name)%3,0,hash('o'+name)%2];
 const underdog=name=>{const t=stats(name);return t[0]<=2&&t[0]+t[1]+t[2]+t[3]<=8};
 const MOBILE=['inf','tank','art','sf','jet','bmb','drone','aa','navy','sub'],AIR=['jet','bmb','drone'],SEA=['navy','sub'];
+const AUTO={guard:'Border guards: free militia keep growing in countries that touch enemies',stance:'Auto stance: when attacked, picks the defense that counters their tactic',reinforce:'Auto reinforce: neighbors send 40% of their troops to a country under attack',repair:'Auto repair: forts, trenches and factories heal over time',ambush:'Auto ambush: sets an ambush on border countries (60 money each)',recruit:'Auto recruit: spends spare money on infantry at the border',tech:'Auto research: buys the cheapest tech when you can afford it twice over'};
 const TECH={weapons:'Weapons (+10% attack)',armor:'Armor (+10% defense)',logistics:'Logistics (faster armies)',industry:'Industry (+20% income)',medicine:'Medicine (weaker pandemics)',intel:'Intelligence (better spies)',nuclear:'Nuclear (level 2 unlocks nukes)'};
 const GOV={democracy:'Democracy: +income, happier, weaker surprise attacks',monarchy:'Monarchy: steady morale',dictatorship:'Dictatorship: +attack, unhappier, coup risk',communism:'Communism: cheaper units, less money'};
 const POL={hightax:'High taxes: more money, unhappier',conscription:'Conscription: cheaper infantry, unhappier',freetrade:'Free trade: richer trade routes',wareconomy:'War economy: more metal, less money',rationing:'Rationing: half food use, unhappier',welfare:'Welfare: happier, costs money',censorship:'Press censorship: fewer revolts, weaker spying defense'};
@@ -110,7 +112,7 @@ function sim(world,players,now,MAP){
 
   const orders=[];
   Object.keys(players).sort().forEach(id=>{const p=players[id];if(banned.has(id)||p.season!==world.start||!Array.isArray(p.orders))return;
-    P[id]={id,name:String(p.name||'Unnamed').slice(0,18),joined:null,money:0,food:300,oil:0,metal:0,inc:null,tech:{},gov:'democracy',pol:{},morale:70,weary:0,gens:[],pows:{},debt:0,capital:null,
+    P[id]={id,name:String(p.name||'Unnamed').slice(0,18),joined:null,money:0,food:300,oil:0,metal:0,inc:null,tech:{},gov:'democracy',pol:{},auto:{guard:1,stance:1,reinforce:1,repair:1,ambush:1,recruit:0,tech:0},morale:70,weary:0,gens:[],pows:{},debt:0,capital:null,
       wins:0,losses:0,holds:0,kills:0,betrayals:0,nukes:0,peak:0,intel:{},decoded:{},spyAt:-9,propAt:-9,govAt:-99,market:0};
     p.orders.forEach((o,n)=>{if(o&&typeof o.t==='number'&&o.t>=world.start&&o.t<=now+12e4)orders.push({...o,id,n,h:gh(Math.min(o.t,now))})})});
   orders.sort((a,b)=>a.h-b.h||(a.id<b.id?-1:a.id>b.id?1:a.n-b.n));
@@ -175,6 +177,10 @@ function sim(world,players,now,MAP){
       start:h,next:h+ROUND,r:0,focus:'units',modA,pincer,ambushed,log:[],dep:{...(c[m.from].dep||{})},prev:{a:{...atk},d:{...x.u},h}});
     fx.push({t:h,k:'clash',from:m.from,to:m.to,by:m.id,vs:def,key:m.key,mode:m.mode});
     say(h,`${p.name} attacked ${name}${q?' ('+q.name+')':''}: the battle has begun`,q?def:undefined);
+    if(q&&q.auto.stance&&!(x.manual>=h))x.st=counterOf(m.tac)||x.st;
+    if(q&&q.auto.reinforce){let sent=0;for(const j of MAP[m.to].l){if(c[j].o!==def||j===m.from||battles.some(v=>v.to===j))continue;const u={};for(const k of MOBILE){if(k==='aa'||SEA.includes(k))continue;const n=Math.floor((c[j].u[k]||0)*.4);if(n>0){u[k]=n;c[j].u[k]-=n}}
+      if(sum(u)){moves.push({id:def,from:j,to:m.to,u,mode:'move',tac:'frontal',sea:false,start:h,eta:h+1,key:def+':auto'+h+':'+j,vet:c[j].vet});sent++}}
+      if(sent)say(h,`${q.name}'s border guards rushed help to ${name}`,def)}
   }
 
   /* a battle runs in rounds. Between rounds both sides can change tactics, focus fire or send reinforcements. */
@@ -186,6 +192,7 @@ function sim(world,players,now,MAP){
     let A=power(b.atk,b.id,x,b.to,h,true,x.u)*b.modA;
     let D=power(x.u,x.o,x,b.to,h,false,b.atk)*DEFB[x.ter]*defMult(x,b.to,b.from,MAP)*(1+.07*x.vet);
     if(q){const g=q.gens.find(g=>g.trait==='defender');if(g)D*=1.1+.05*g.lvl;if(q.capital===b.to&&underdog(MAP[b.to].n))D*=1.3}
+    if(q&&q.auto.stance&&!(x.manual>=b.start))x.st=counterOf(b.tac)||x.st;
     const out=BEATS[b.tac]===x.st?1:STOPS[x.st]===b.tac?-1:0;if(out>0)A*=1.3;if(out<0)D*=1.3;
     if(b.focus!=='units')A*=.85;
     const ra=(A+D)>0?A/(A+D):.5,La=.34*(1-ra),Ld=.34*ra;
@@ -313,7 +320,8 @@ function sim(world,players,now,MAP){
     case'deploy':if(x&&x.o===o.id&&MOBILE.includes(o.u)&&[0,1,2].includes(o.line))x.dep={...x.dep,[o.u]:o.line};break;
     case'tactic':{const b=battles.find(v=>v.id===o.id&&v.key===o.key);if(b&&TACTIC[o.tac])b.tac=o.tac;break}
     case'focus':{const b=battles.find(v=>v.id===o.id&&v.key===o.key);if(b&&['units','fort','fac'].includes(o.what))b.focus=o.what;break}
-    case'stance':if(x&&x.o===o.id&&STANCE[o.what])x.st=o.what;break;
+    case'stance':if(x&&x.o===o.id&&STANCE[o.what]){x.st=o.what;x.manual=h}break;
+    case'auto':if(AUTO[o.what]&&p.joined!==null)p.auto[o.what]=o.on?1:0;break;
     case'ambush':if(x&&x.o===o.id&&p.money>=60){p.money-=60;x.ambush=1}break;
     case'strike':strike(o,h);break;
     case'capital':if(x&&x.o===o.id&&p.money>=200){p.money-=200;p.capital=o.c}break;
@@ -367,11 +375,21 @@ function sim(world,players,now,MAP){
     if(p.pol.wareconomy){metal*=1.4;money*=.8}if(p.pol.welfare)money-=lands.length*2;
     let sanctions=0;for(const[k,t]of tr){const other=k.split('+').find(v=>v!==id);if(t.trade&&alive(other))money+=p.pol.freetrade?12:8;if(t['sanction:'+other])sanctions++}
     if(worldSanction[id]>h)sanctions+=2;money*=Math.max(.4,1-.1*sanctions);
+    money*=8;metal*=10;oil*=8;food*=3;
     const vassal=tr.find(([k,t])=>t.vassal&&t.vassal!==id),lord=vassal?vassal[1].vassal:null,tax=lord?money*.2:0;
-    const upkeep=army*.0025;money-=tax+upkeep;food-=mouths*.02*(p.pol.rationing?.5:1);
+    const upkeep=army*.004;money-=tax+upkeep;food-=mouths*.02*(p.pol.rationing?.5:1);
     return{money,food,oil,metal,upkeep,lord,tax};
   }
 
+  function autopilot(id,lands,h){const p=P[id],a=p.auto;
+    for(const i of lands){const x=c[i];if(battles.some(b=>b.to===i))continue;
+      const hostile=MAP[i].l.filter(j=>c[j].o!==id&&!(c[j].o&&friends(id,c[j].o))).length;
+      if(a.repair)for(const b of x.blds)if(b.hp<1)b.hp=Math.min(1,b.hp+.08);
+      if(!hostile)continue;
+      if(a.guard){const cap=60+35*x.infra+25*hostile+x.pop*.5;if((x.u.inf||0)<cap)x.u.inf=Math.min(cap,(x.u.inf||0)+4+3*hostile)}
+      if(a.ambush&&!x.ambush&&p.money>=260){p.money-=60;x.ambush=1}
+      if(a.recruit&&p.money>=400){const n=Math.min(40,Math.floor((p.money-300)*.2/U.inf.m));if(n>0){p.money-=n*U.inf.m;x.u.inf=(x.u.inf||0)+n}}}
+    if(a.tech){const k=Object.keys(TECH).filter(k=>tech(id,k)<3).sort((u,v)=>tech(id,u)-tech(id,v))[0];if(k){const cost=300*(tech(id,k)+1);if(p.money>=cost*2){p.money-=cost;p.tech[k]=tech(id,k)+1}}}}
   function tick(h){
     const day=Math.floor(h/24),season=seasonAt(h);
     for(const v of council)if(!v.done&&h-v.t>=12){v.done=true;pass(v,h)}
@@ -406,7 +424,7 @@ function sim(world,players,now,MAP){
       p.food+=food;
       if(p.food<0){p.food=0;p.morale-=1;lands.forEach(i=>{if(c[i].u.inf)c[i].u.inf=Math.floor(c[i].u.inf*.995)})}
       if(p.debt&&h%24===0)p.debt=Math.ceil(p.debt*1.05);
-      p.weary=Math.max(0,p.weary-.5);
+      p.weary=Math.max(0,p.weary-.5);autopilot(id,lands,h);
       const goalM=(p.gov==='monarchy'?75:65)-p.weary*.3;p.morale=Math.max(0,Math.min(100,p.morale+Math.sign(goalM-p.morale)*.5));
       if(h%72===0&&h>0){const avg=lands.reduce((s,i)=>s+c[i].happy,0)/lands.length;
         if(p.gov==='democracy'){if(avg<45){p.morale-=10;p.pol={};say(h,p.name+' lost an election: all policies repealed')}else{p.morale=Math.min(100,p.morale+8);say(h,p.name+' won re-election')}}
@@ -432,4 +450,4 @@ function sim(world,players,now,MAP){
   Object.keys(P).filter(id=>P[id].joined!==null).sort((a,b)=>P[a].joined-P[b].joined||(a<b?-1:1)).forEach((id,i)=>{P[id].color=COLORS[i]||`hsl(${Math.round(i*137.5)%360} 75% 60%)`;const lands=owned(id);P[id].inc=lands.length?income(id,lands,end):null});
   return{c,P,fx,moves,battles,round:ROUND,rounds:ROUNDS,news,chat,reports,treaty,offers,wars,council,complaints:events,h:end,over:gh(now)>=SEASON,nukeBan,ceasefire,friends,has,pair};
 }
-if(typeof module!=='undefined')module.exports={coverOf,tileAt,TMULT,baseMap,approachDir,exposure,defMult,BLD,BW,BH,LINE,LINEW,sim,stats,underdog,worth,TACTIC,STANCE,COLORS,U,MOBILE,H,TECH,GOV,POL,GEN,ACH,weatherAt,seasonAt,SEASON};
+if(typeof module!=='undefined')module.exports={AUTO,coverOf,tileAt,TMULT,baseMap,approachDir,exposure,defMult,BLD,BW,BH,LINE,LINEW,sim,stats,underdog,worth,TACTIC,STANCE,COLORS,U,MOBILE,H,TECH,GOV,POL,GEN,ACH,weatherAt,seasonAt,SEASON};
