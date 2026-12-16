@@ -223,9 +223,10 @@ function refresh(){return loading||(loading=(async()=>{try{
   world={start:w.season,speed:w.speed,banned:[],hall:w.hall||[]};owner=w.owner===uid;
   profiles={};ps.forEach(p=>profiles[p.user_id]=p);
   (await all('orders',w.season)).forEach(r=>rows.set(r.id,r));
-  rebuild();ready=!!profiles[uid];canWrite=ready&&!profiles[uid].banned;
+  retryN=0;rebuild();ready=!!profiles[uid];canWrite=ready&&!profiles[uid].banned;
   $('namebox').hidden=ready;$('note').textContent=!ready?'Pick a name for your nation.':canWrite?'':'This account is banned from playing.';render()
-}catch(e){$('note').textContent='Cannot reach the server. Retrying.'}finally{loading=null}})())}
+}catch(e){console.error(e);retryN=Math.min(6,retryN+1);$('note').textContent=`Cannot reach the server (${e.message||e.code||'network'}). Retrying in ${retryN*2}s.`;setTimeout(()=>refresh(),retryN*2000)}finally{loading=null}})())}
+let retryN=0;
 async function enter(session){
   $('auth').hidden=!!session;$('game').hidden=!session;$('out').hidden=!session;
   if(!session){ready=false;preview();$('note').textContent='Sign in or create an account to play.';return}
@@ -239,7 +240,7 @@ function start(){
   const creds=()=>({email:$('email').value.trim(),password:$('password').value});
   $('auth').onsubmit=async e=>{e.preventDefault();const{error}=await sb.auth.signInWithPassword(creds());$('note').textContent=error?error.message:''};
   $('signup').onclick=async()=>{const{data,error}=await sb.auth.signUp({...creds(),options:{emailRedirectTo:location.origin+location.pathname}});
-    $('note').textContent=error?error.message:data.session?'':'Check your email for a confirmation link, then sign in.'};
+    $('note').textContent=error?(/rate|limit|429|sending/i.test(error.message)||error.status===429||error.status===500?'The email limit was hit, so no confirmation could be sent. If you already signed up, just press Sign in. Otherwise ask the host to turn off email confirmation.':error.message):data.session?'':'Check your email for a confirmation link, then sign in.'};
   $('out').onclick=async()=>{await sb.auth.signOut();location.reload()};
   $('setname').onclick=async()=>{const n=$('name').value.trim();const{error}=await sb.rpc('set_name',{new_name:n});if(error)$('note').textContent=error.code==='23505'?'That name is taken.':'Names are 2 to 18 characters.';else await refresh()};
   let current;
