@@ -20,6 +20,7 @@ function countryTab(){
   let h=h3(esc(m.n))+p_(`${who(x.o)}${x.o&&S.P[x.o].capital===sel?' (capital)':''}. ${x.ter}, ${weatherAt(sel,S.h)}, ${seasonAt(S.h)}.`);
   const t=stats(m.n),stars=n=>n?`<span class="pips">${'●'.repeat(n)}</span>`:'none';h+=p_(`Wealth ${stars(t[0])} &nbsp; People ${stars(t[1])} &nbsp; Oil ${stars(t[2])} &nbsp; Metal ${stars(t[3])}${underdog(m.n)?' &nbsp; Underdog':''}`,'dim');
   h+=see?`<div class="grid" style="${tint(x.o)}">${MOBILE.concat('missile','shield','nuke').filter(k=>x.u[k]>0).map(k=>`<div class="troop" title="${U[k].role}">${icon(k)}<span><b>${f(x.u[k])}</b><small>${U[k].n}</small></span></div>`).join('')||'No troops'}</div>`+p_(`Factories ${x.fac}, infrastructure ${x.infra}, forts ${x.fort}, trenches ${x.trench}, veterancy ${x.vet}, population ${x.pop}, happiness ${f(x.happy)}`,'dim'):p_('Fog of war. Send spies or get a border next to it.','dim');
+  if(S.battles.some(b=>b.to===sel))h+=row('<button class="main" data-a="base">Watch the battle live</button>');else if(!o&&see&&x.o)h+=row('<button data-a="base">Scout their base</button>');
   if(!o&&me&&me.intel[x.o]>S.h)h+=p_('Spies report their stance: '+STANCE[x.st]);
   if(x.sick>S.h)h+=p_('Pandemic here.');if(x.fallout>S.h)h+=p_('Radioactive fallout, no income.');if(x.block)h+=p_('Blockaded by '+who(x.block.id));
   if(!canWrite||!me||me.joined===null||!mine().length)return h;
@@ -27,14 +28,17 @@ function countryTab(){
     h+=h3('Defense stance')+row(...Object.entries(STANCE).map(([k,l])=>btn(l,{k:'stance',c:sel,what:k},x.st===k?'class="main"':'')));
     h+=h3('Recruit')+row(`<select id="unit" aria-label="Unit">${Object.entries(U).map(([k,d])=>opt(k,`${d.n}: ${d.m} money, ${d.me} metal`)).join('')}</select>`,`<input id="amt" type="number" min="1" value="10" aria-label="How many">`,'<button data-a="build">Recruit</button>');
     h+=p_('Vehicles, ships and aircraft need a factory. Ships need a coast. Nukes need nuclear tech 2.','dim');
-    h+=h3('Build')+row(btn('Factory (200, 40 metal)',{k:'improve',c:sel,what:'fac'}),btn('Infrastructure (150, 20 metal)',{k:'improve',c:sel,what:'infra'}),btn('Fort (120, 30 metal)',{k:'improve',c:sel,what:'fort'}),btn('Trench (40)',{k:'improve',c:sel,what:'trench'}),btn(x.ambush?'Ambush is set':'Set ambush (60)',{k:'ambush',c:sel}),btn('Make capital (200)',{k:'capital',c:sel}));
+    h+=h3('Base')+p_(`Factories ${x.fac}, infrastructure ${x.infra}, forts ${x.fort}, trenches ${x.trench}. Choose where each one goes: behind mountains and water, or on hills facing the enemy.`,'dim')+row('<button class="main" data-a="base">Open base and build</button>',btn(x.ambush?'Ambush is set':'Set ambush (60)',{k:'ambush',c:sel}),btn('Make capital (200)',{k:'capital',c:sel}));
   }
   const reach=mine().filter(j=>j!==sel&&([...MAP[j].l,...MAP[j].s].includes(sel)||[...MAP[j].l,...MAP[j].s].some(k=>MAP[k].l.includes(sel))));
   if(reach.length){
     h+=h3(o||(x.o&&S.friends(uid,x.o))?'Move troops here':'Attack')+`<label>From <select id="from">${reach.map(j=>opt(j,MAP[j].n)).join('')}</select></label><div class="grid">${MOBILE.map(k=>`<label><span class="t">${icon(k)}<span>${U[k].n} (<span data-have="${k}">${S.c[reach[0]].u[k]||0}</span>)</span></span><input type="number" min="0" id="u_${k}" placeholder="0"></label>`).join('')}</div>`;
-    h+=row(`<select id="tac" aria-label="Tactic">${Object.entries(TACTIC).map(a=>opt(...a)).join('')}</select>`);
-    h+=row('<button data-a="all">Fill all attackers</button>',`<select id="mode" aria-label="Attack type">${[['assault','Assault'],['siege','Siege ('+dur(12)+' longer)'],['amphib','Amphibious landing'],['para','Paratroopers (needs jets)'],['blockade','Naval blockade'],['feint','Fake movement']].map(a=>opt(...a)).join('')}</select>`,`<select id="gen" aria-label="General">${opt('','No general')}${me.gens.map(g=>opt(g.id,`${g.name}, ${g.trait} ${g.lvl}`)).join('')}</select>`);
-    h+=row('<button class="main" data-a="send">Send</button>');
+    const peace=o||(x.o&&S.friends(uid,x.o));
+    if(peace)h+=p_('Moving troops between your own or allied countries is peaceful. They are not used to attack anything.','dim');
+    else h+=row(`<select id="tac" aria-label="Tactic">${Object.entries(TACTIC).map(a=>opt(...a)).join('')}</select>`);
+    if(peace)h+=row('<button data-a="all">Fill all troops</button>','<button class="main" data-a="send">Move troops</button>');
+    else{h+=row('<button data-a="all">Fill all attackers</button>',`<select id="mode" aria-label="Attack type">${[['assault','Assault'],['siege','Siege ('+dur(12)+' longer)'],['amphib','Amphibious landing'],['para','Paratroopers (needs jets)'],['blockade','Naval blockade'],['feint','Fake movement']].map(a=>opt(...a)).join('')}</select>`,`<select id="gen" aria-label="General">${opt('','No general')}${me.gens.map(g=>opt(g.id,`${g.name}, ${g.trait} ${g.lvl}`)).join('')}</select>`);
+    h+=row('<button class="main" data-a="send">Send</button>')}
     h+=p_(`Land trips take ${dur(2)}, sea ${dur(6)}, aircraft only or paratroopers ${dur(1)}. Declare war at least ${dur(1)} ahead, or it counts as a surprise attack.`,'dim');
     const silos=mine().filter(j=>S.c[j].u.missile>0||S.c[j].u.nuke>0);
     if(!o&&silos.length)h+=h3('Strike')+row(`<select id="silo" aria-label="Launch from">${silos.map(j=>opt(j,`${MAP[j].n} (${S.c[j].u.missile||0} missiles, ${S.c[j].u.nuke||0} nukes)`)).join('')}</select>`,'<button data-a="missile">Fire missile</button>','<button data-a="nuke">Drop nuke</button>');
@@ -171,9 +175,10 @@ function order(o){
 async function admin(fn,args){if(!sb)return;const{error}=await sb.rpc(fn,args);if(error)$('note').textContent=error.message;else await refresh()}
 
 const attack=()=>{const u={};MOBILE.forEach(k=>u[k]=+$('u_'+k).value||0);if(!sum(u)){$('note').textContent='Choose how many units to send first.';return null}
-  $('note').textContent='';const g=$('gen').value;return{k:'go',from:+$('from').value,to:sel,u,mode:$('mode').value,tac:$('tac').value,gen:g===''?null:+g}};
+  $('note').textContent='';const x=S.c[sel],peace=x.o===uid||(x.o&&S.friends(uid,x.o));if(peace)return{k:'go',from:+$('from').value,to:sel,u,mode:'move',tac:'frontal',gen:null};const g=$('gen').value;return{k:'go',from:+$('from').value,to:sel,u,mode:$('mode').value,tac:$('tac').value,gen:g===''?null:+g}};
 let armed='';
 const ACT={
+  base:()=>Base.open(sel),
   build:()=>order({k:'build',c:sel,u:$('unit').value,amt:+$('amt').value}),
   all:()=>{const x=S.c[+$('from').value];MOBILE.forEach(k=>$('u_'+k).value=k==='aa'?0:(k==='inf'?Math.floor((x.u[k]||0)*.8):x.u[k]||0))},
   send:()=>{const o=attack();if(o)order(o)},
@@ -241,5 +246,10 @@ function start(){
   sb.channel('world').on('postgres_changes',{event:'*',schema:'public'},nudge).subscribe();
   setInterval(()=>current&&refresh(),20000);
 }
+Base.init({S:()=>S,uid:()=>uid,MAP,order:o=>order(o),now:clock,world:()=>world,visible:i=>ready?visible(i):true,sound:k=>Gfx.sound(k),dur});
+Gfx.onClash=b=>{if(ready)Base.open(b.to)};
+function alerts(){const el=$('alert');if(!el||!S)return;const mine_=S.battles.filter(b=>b.id===uid||S.c[b.to].o===uid);
+  const html=mine_.map(b=>`<button data-b="${b.to}">⚔ ${esc(MAP[b.to].n)}: battle round ${b.log.length+1}/${S.rounds}. Watch and command</button>`).join('');if(el.innerHTML!==html)el.innerHTML=html;el.hidden=!html}
+$('alert').onclick=e=>{const b=e.target.closest('button');if(b)Base.open(+b.dataset.b)};
 start();
-setInterval(render,1000);
+setInterval(()=>{render();alerts()},1000);

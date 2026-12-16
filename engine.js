@@ -48,17 +48,64 @@ const seasonAt=h=>SEASONS[Math.floor(h/168)%4];
 const weatherAt=(i,h)=>WEATHER[Math.floor(rnd('wx',i,Math.floor(h/12))*WEATHER.length)];
 const pair=(a,b)=>a<b?a+'+'+b:b+'+'+a;
 
+/* base maps: every country has a small local map where buildings go. Where you build decides how hard you are to crack. */
+const BW=24,BH=16,BLD={fac:{n:'Factory',m:200,me:40,max:5,ok:'pfh'},infra:{n:'Infrastructure',m:150,me:20,max:5,ok:'pfh'},fort:{n:'Fort',m:120,me:30,max:4,ok:'pfhm'},trench:{n:'Trench',m:40,me:0,max:6,ok:'pfh'}};
+const TMULT={fort:{p:1,f:1.1,h:1.3,m:1.5},trench:{p:1,f:1.25,h:1.15,m:1}};
+const LINE={inf:0,sf:0,tank:1,drone:1,navy:1,art:2,aa:2,jet:2,bmb:2,sub:2},LINEW=[3,1.5,.4];
+const baseCache={};
+function vnoise(x,y,s){const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy,u=fx*fx*(3-2*fx),v=fy*fy*(3-2*fy),r=(a,b)=>rnd('bn',s,a,b);
+  return(r(ix,iy)*(1-u)+r(ix+1,iy)*u)*(1-v)+(r(ix,iy+1)*(1-u)+r(ix+1,iy+1)*u)*v}
+function baseMap(i,MAP){if(baseCache[i])return baseCache[i];
+  const name=MAP[i].n,ter=terrain(name),coast=MAP[i].s.length>0,mt={mountain:.5,tundra:.72,desert:.74,jungle:.74,island:.8,plains:.72}[ter],ht=mt-.13,ft={jungle:.38,tundra:.7,plains:.62,island:.6,mountain:.66,desert:2}[ter];
+  const side=hash('side'+name)%4,vert=hash('rv'+name)%2,ph=rnd('ph',name)*6.28,rx=BW*(.3+.4*rnd('rx',name)),ry=BH*(.3+.4*rnd('ry',name)),river=ter!=='desert'&&hash('riv'+name)%3!==0;
+  const t=[];
+  for(let y=0;y<BH;y++){let row='';for(let x=0;x<BW;x++){
+    const h=vnoise(x/5,y/5,name+'h')*.65+vnoise(x/2.3,y/2.3,name+'g')*.35,m=vnoise(x/4+9,y/4,name+'m');
+    let c=h>mt?'m':h>ht?'h':m>ft?'f':'p';
+    if(river&&(vert?Math.abs(x-(rx+3*Math.sin(y*.55+ph)))<.75:Math.abs(y-(ry+2.2*Math.sin(x*.5+ph)))<.75))c='w';
+    const ds=[y,BW-1-x,BH-1-y,x][side];
+    if(coast&&ds<1.4+2.6*vnoise((side%2?y:x)/3,5,name+'c'))c='w';
+    if(ter==='island'&&Math.min(x,y,BW-1-x,BH-1-y)<1+1.6*vnoise(x/3,y/3,name+'i'))c='w';
+    if(c==='w'&&x>=8&&x<=15&&y>=5&&y<=10)c='p';
+    row+=c}t.push(row)}
+  const bm={t,ter,coast,side};return baseCache[i]=bm}
+const tileAt=(bm,x,y)=>bm.t[y]?.[x]||'w';
+function approachDir(i,from,MAP){const a=MAP[i].c,b=MAP[from].c,sx=b[0]-a[0],sy=b[1]-a[1],gx=sx/64+sy/32,gy=sy/32-sx/64,l=Math.hypot(gx,gy)||1;return[gx/l,gy/l]}
+function exposure(tx,ty,dir){const px=(tx+.5-BW/2)/(BW/2),py=(ty+.5-BH/2)/(BH/2);return Math.max(0,Math.min(1,.5+.5*(px*dir[0]+py*dir[1])))}
+function adj(bm,x,y,pred){let n=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)if((dx||dy)&&pred(tileAt(bm,x+dx,y+dy)))n++;return n}
+/* how well a building is shielded: natural walls around it, forts nearby, and distance from the enemy */
+function coverOf(blds,bm,b,dir){const nat=adj(bm,b.x,b.y,t=>t==='m'||t==='w'),forts=blds.filter(f=>f.b==='fort'&&Math.hypot(f.x-b.x,f.y-b.y)<=3.2).length;
+  return Math.min(.85,.1*nat+.12*forts+.3*(1-exposure(b.x,b.y,dir)))}
+function chokeOf(bm,dir){let wall=0,n=0;for(let y=0;y<BH;y++)for(let x=0;x<BW;x++)if(exposure(x,y,dir)>.62){n++;const q=bm.t[y][x];if(q==='m'||q==='w')wall++}return Math.min(.25,wall/(n||1)*.6)}
+function defMult(x,i,from,MAP){const bm=baseMap(i,MAP),dir=approachDir(i,from,MAP);let f=0,t=0;
+  for(const b of x.blds){if(b.hp<=0)continue;const w=.35+.65*exposure(b.x,b.y,dir),tm=TMULT[b.b]?.[tileAt(bm,b.x,b.y)]||1;if(b.b==='fort')f+=.25*tm*w*b.hp;else if(b.b==='trench')t+=.12*tm*w*b.hp}
+  return(1+f+t)*(1+chokeOf(bm,dir))}
+const recount=x=>{for(const k in BLD)x[k]=x.blds.filter(b=>b.b===k).length};
+function autoPlace(x,i,type,MAP){const bm=baseMap(i,MAP),d=BLD[type];if(x.blds.filter(b=>b.b===type).length>=d.max)return false;
+  const dirs=MAP[i].l.map(j=>approachDir(i,j,MAP)),occ=new Set(x.blds.map(b=>b.x+','+b.y));let best=null,bs=-1e9;
+  for(let y=0;y<BH;y++)for(let X=0;X<BW;X++){const t=bm.t[y][X];if(!d.ok.includes(t)||occ.has(X+','+y))continue;
+    const e=dirs.length?dirs.reduce((a,v)=>a+exposure(X,y,v),0)/dirs.length:.5,dc=Math.hypot(X-BW/2,y-BH/2)/10;let sc=rnd('ap',i,type,X,y)*.25;
+    if(type==='fac')sc+=.12*adj(bm,X,y,q=>q==='m'||q==='w')-.5*e-.1*dc;else if(type==='fort')sc+=e*.8+(TMULT.fort[t]||1)-.1*dc;else if(type==='trench')sc+=e*.8+(TMULT.trench[t]||1)-.1*dc;else sc-=dc;
+    if(sc>bs){bs=sc;best={b:type,x:X,y,hp:1}}}
+  if(!best)return false;x.blds.push(best);recount(x);return true}
+function knock(x,i,type,n,seed,MAP){for(let k=0;k<n;k++){const list=x.blds.filter(b=>b.b===type);if(!list.length)break;
+  const bm=baseMap(i,MAP),dir=MAP[i].l.length?approachDir(i,MAP[i].l[0],MAP):[0,0];
+  const pick=type==='fac'?list.sort((a,b)=>coverOf(x.blds,bm,a,dir)-coverOf(x.blds,bm,b,dir))[0]:list[Math.floor(rnd('kn',seed,k)*list.length)];
+  x.blds.splice(x.blds.indexOf(pick),1)}recount(x)}
+function shrink(u,L,dep,seed){const tot=worth(u);if(!tot||L<=0)return{...u};let W=0;for(const k in u)W+=value(k,u[k])*LINEW[(dep&&dep[k])??LINE[k]??1];W/=tot;
+  const r={};for(const k in u){const w=LINEW[(dep&&dep[k])??LINE[k]??1],f=Math.min(.95,L*w/(W||1)),v=u[k]*(1-f),n=Math.floor(v)+(rnd(seed,k)<v%1?1:0);if(n>0)r[k]=n}return r}
+
 function sim(world,players,now,MAP){
-  const gh=t=>(t-world.start)/H*world.speed,end=Math.min(gh(now),SEASON);
-  const c=MAP.map((m,i)=>({o:null,u:{inf:20+12*stats(m.n)[1]+hash('n'+i)%25,aa:stats(m.n)[0],tank:2*Math.max(0,stats(m.n)[0]-2),art:stats(m.n)[1]},st:['dig','reserve','counter'][hash('st'+i)%3],occupied:0,hit:null,fac:0,infra:0,fort:0,trench:0,happy:70,pop:5+hash('p'+i)%20,vet:0,fallout:0,sick:0,ambush:0,block:null,ter:terrain(m.n)}));
-  const P={},moves=[],news=[],chat=[],reports=[],treaty={},offers=[],wars={},council=[],events=[],fx=[];
+  const gh=t=>(t-world.start)/H*world.speed,end=Math.min(gh(now),SEASON),ROUND=Math.max(.1,20*world.speed/3600),ROUNDS=6;
+  const c=MAP.map((m,i)=>({o:null,u:{inf:20+12*stats(m.n)[1]+hash('n'+i)%25,aa:stats(m.n)[0],tank:2*Math.max(0,stats(m.n)[0]-2),art:stats(m.n)[1]},st:['dig','reserve','counter'][hash('st'+i)%3],occupied:0,hit:null,fac:0,infra:0,fort:0,trench:0,happy:70,pop:5+hash('p'+i)%20,vet:0,fallout:0,sick:0,ambush:0,block:null,ter:terrain(m.n),blds:[],dep:{}}));
+  const P={},moves=[],battles=[],news=[],chat=[],reports=[],treaty={},offers=[],wars={},council=[],events=[],fx=[];
   const banned=new Set(world.banned||[]);
   let nukeBan=false,ceasefire=0;const worldSanction={};
   const say=(t,s,to)=>news.push({t,s,to});
   const has=(a,b,k)=>!!treaty[pair(a,b)]?.[k];
   const friends=(a,b)=>a===b||has(a,b,'ally')||has(a,b,'vassal');
   const owned=id=>c.map((x,i)=>i).filter(i=>c[i].o===id);
-  const alive=id=>c.some(x=>x.o===id)||moves.some(m=>m.id===id&&!m.fake);
+  const alive=id=>c.some(x=>x.o===id)||moves.some(m=>m.id===id&&!m.fake)||battles.some(b=>b.id===id);
   const tech=(id,k)=>P[id]?.tech[k]||0;
 
   const orders=[];
@@ -94,7 +141,7 @@ function sim(world,players,now,MAP){
   const lose=(id,x)=>{const p=P[id];if(p){p.morale=Math.max(0,p.morale-5);p.losses++}};
 
   function capture(x,i,id,h){
-    const old=x.o;x.o=id;x.trench=0;x.fort=Math.max(0,x.fort-1);x.ambush=0;x.block=null;x.happy=35;x.vet=0;
+    const old=x.o;x.o=id;x.blds=x.blds.filter(b=>b.b!=='trench'&&!(b.b==='fort'&&b.hp<.5));x.blds.forEach(b=>b.hp=1);recount(x);x.ambush=0;x.block=null;x.happy=35;x.vet=0;
     if(old){const q=P[old];if(q.capital===i){q.morale=Math.max(0,q.morale-25);q.capital=owned(old)[0]??null;say(h,q.name+' lost their capital, '+MAP[i].n)}
       if(!owned(old).length)say(h,q.name+' was knocked out')}
     const p=P[id];if(p){if(p.capital===null||c[p.capital].o!==id)p.capital=i;p.peak=Math.max(p.peak,owned(id).length)}
@@ -107,48 +154,75 @@ function sim(world,players,now,MAP){
     if(x.o&&friends(m.id,x.o)){addUnits(x,m.u);return}
     if(!x.o&&m.ret){capture(x,m.to,m.id,h);addUnits(x,m.u);return}
     if(x.o&&(has(m.id,x.o,'nap')||ceasefire>h)){const back=c[m.from];if(back.o===m.id)addUnits(back,m.u);return}
+    const active=battles.find(b=>b.to===m.to);
+    if(active){
+      if(active.id===m.id){addUnits(active.atk,m.u);active.aw0+=worth(m.u);if(!active.pincer&&m.from!==active.from){active.pincer=true;active.modA*=1.2}say(h,p.name+' sent reinforcements to '+name);fx.push({t:h,k:'reinforce',to:m.to,by:m.id,key:m.key});return}
+      moves.push({...m,eta:active.next+ROUND*ROUNDS+.001});return}
     const def=x.o,q=P[def];
     let atk={...m.u},ambushed=0;
     if(x.ambush){atk=scale(atk,.75,'amb'+m.key);ambushed=1;x.ambush=0}
-    let A=power(atk,m.id,x,m.to,h,true,x.u);
-    const gen=p.gens.find(g=>g.id===m.gen);
-    if(gen&&gen.trait==='attacker')A*=1.15+.05*gen.lvl;
-    if(!(gen&&gen.trait==='logistician')&&!linked(m.id,m.from))A*=.75;
-    A*=1+.07*Math.min(3,m.vet);
-    if(m.mode==='amphib')A*=atk.navy?1:.6;else if(m.sea)A*=.8;
-    if(m.mode==='para')A*=.85;
-    if(q&&m.surprise&&p.gov==='democracy')A*=.85;
+    let modA=1;const gen=p.gens.find(g=>g.id===m.gen);
+    if(gen&&gen.trait==='attacker')modA*=1.15+.05*gen.lvl;
+    if(!(gen&&gen.trait==='logistician')&&!linked(m.id,m.from))modA*=.75;
+    modA*=1+.07*Math.min(3,m.vet);
+    if(m.mode==='amphib')modA*=atk.navy?1:.6;else if(m.sea)modA*=.8;
+    if(m.mode==='para')modA*=.85;
+    if(q&&m.surprise&&p.gov==='democracy')modA*=.85;
     const pincer=moves.some(n=>n.id===m.id&&!n.fake&&n.to===m.to&&n.from!==m.from&&n.eta-h<=1)||(x.hit&&x.hit.id===m.id&&x.hit.from!==m.from&&h-x.hit.t<=1);
-    if(pincer)A*=1.2;
-    let D=power(x.u,def,x,m.to,h,false,atk)*DEFB[x.ter]*(1+.25*x.fort+.12*x.trench)*(1+.07*x.vet);
-    if(q){const g=q.gens.find(g=>g.trait==='defender');if(g)D*=1.1+.05*g.lvl}
-    const stance=x.st,outplay=BEATS[m.tac]===stance?1:STOPS[stance]===m.tac?-1:0;
-    if(outplay>0)A*=1.3;if(outplay<0)D*=1.3;
-    if(q&&q.capital===m.to&&underdog(MAP[m.to].n))D*=1.3;
+    if(pincer)modA*=1.2;
     x.hit={id:m.id,from:m.from,t:h};
-    const troops=(atk.inf||0)+(atk.tank||0)+(atk.sf||0);
-    const before=sum(atk),dbefore=sum(x.u),won=A>D&&troops>0;
-    const aLoss=Math.min(.95,won?.6*D/A:.5+.2*Math.min(1,D/(A||1))),dLoss=won?1:Math.min(.8,.6*A/(D||1));
-    const survivors=scale(atk,1-aLoss,'a'+m.key),dead=before-sum(survivors);
-    p.kills+=Math.round(dbefore*dLoss);if(q)q.kills+=dead;
-    p.weary=Math.min(100,p.weary+2);if(q)q.weary=Math.min(100,q.weary+1);
-    let taken=0;
+    battles.push({key:m.key,id:m.id,def,from:m.from,to:m.to,atk,atk0:{...atk},d0:{...x.u},aw0:worth(atk),dw0:worth(x.u),mode:m.mode,tac:m.tac,gen:m.gen,vet:m.vet,sea:m.sea,
+      start:h,next:h+ROUND,r:0,focus:'units',modA,pincer,ambushed,log:[],dep:{...(c[m.from].dep||{})},prev:{a:{...atk},d:{...x.u},h}});
+    fx.push({t:h,k:'clash',from:m.from,to:m.to,by:m.id,vs:def,key:m.key,mode:m.mode});
+    say(h,`${p.name} attacked ${name}${q?' ('+q.name+')':''}: the battle has begun`,q?def:undefined);
+  }
+
+  /* a battle runs in rounds. Between rounds both sides can change tactics, focus fire or send reinforcements. */
+  function round(b){
+    const h=b.next,x=c[b.to],p=P[b.id],q=P[x.o];b.next=h+ROUND;b.r++;
+    if(x.o===b.id){const back=c[b.from];addUnits(x,b.atk);battles.splice(battles.indexOf(b),1);return}
+    const prev={a:{...b.atk},d:{...x.u},h};
+    const heavy=(b.atk.art||0)+(b.atk.bmb||0)+(b.atk.navy||0)>0?1:.5;
+    let A=power(b.atk,b.id,x,b.to,h,true,x.u)*b.modA;
+    let D=power(x.u,x.o,x,b.to,h,false,b.atk)*DEFB[x.ter]*defMult(x,b.to,b.from,MAP)*(1+.07*x.vet);
+    if(q){const g=q.gens.find(g=>g.trait==='defender');if(g)D*=1.1+.05*g.lvl;if(q.capital===b.to&&underdog(MAP[b.to].n))D*=1.3}
+    const out=BEATS[b.tac]===x.st?1:STOPS[x.st]===b.tac?-1:0;if(out>0)A*=1.3;if(out<0)D*=1.3;
+    if(b.focus!=='units')A*=.85;
+    const ra=(A+D)>0?A/(A+D):.5,La=.34*(1-ra),Ld=.34*ra;
+    b.atk=shrink(b.atk,La,b.dep,'a'+b.key+b.r);x.u=shrink(x.u,Ld,x.dep,'d'+b.key+b.r);
+    const dir=approachDir(b.to,b.from,MAP);
+    for(const bl of x.blds){const e=exposure(bl.x,bl.y,dir);
+      if(bl.b==='fort'||bl.b==='trench'){if(e>.45)bl.hp=Math.max(0,bl.hp-.1*ra*(b.focus==='fort'?2.4*heavy:1))}
+      else if(bl.b==='fac'&&b.focus==='fac'&&e>.3)bl.hp=Math.max(0,bl.hp-.24*ra*heavy)}
+    b.log.push({h,r:b.r,A:Math.round(A),D:Math.round(D),tac:b.tac,st:x.st,out,a:sum(b.atk),d:sum(x.u)});b.prev=prev;
+    const troops=(b.atk.inf||0)+(b.atk.tank||0)+(b.atk.sf||0),aw=worth(b.atk),dw=worth(x.u);let end=null;
+    if(!troops||aw<.12*b.aw0)end='lose';else if(dw<.1*b.dw0||!sum(x.u))end='win';else if(b.r>=ROUNDS)end=A*(1-La)>D*(1-Ld)?'win':'lose';
+    if(end)finish(b,end==='win',h);
+  }
+  function finish(b,won,h){
+    battles.splice(battles.indexOf(b),1);
+    const x=c[b.to],p=P[b.id],def=b.def,q=P[def],name=MAP[b.to].n,bm=baseMap(b.to,MAP),dir=approachDir(b.to,b.from,MAP);
+    const before=sum(b.atk0),dbefore=sum(b.d0),dead=before-sum(b.atk),dkilled=Math.max(0,dbefore-sum(x.u));
+    p.kills+=dkilled;if(q)q.kills+=dead;p.weary=Math.min(100,p.weary+2);if(q)q.weary=Math.min(100,q.weary+1);
+    let taken=0;const gen=p.gens.find(g=>g.id===b.gen);
     if(won){
-      taken=Math.round(dbefore*.3);if(taken&&def){p.pows[def]=(p.pows[def]||0)+taken}
-      x.u={};x.st='dig';x.occupied=h+12;capture(x,m.to,m.id,h);addUnits(x,survivors);x.vet=Math.min(3,m.vet+1);x.fac=Math.max(0,x.fac-(rnd('f',m.key)<.4?1:0));
+      taken=Math.round(dbefore*.3);if(taken&&def)p.pows[def]=(p.pows[def]||0)+taken;
+      x.blds=x.blds.filter((bl,n)=>!(bl.b==='fac'&&(bl.hp<.35||rnd('f',b.key,n)<.6*(1-coverOf(x.blds,bm,bl,dir)))));
+      x.u={};x.st='dig';x.occupied=h+12;capture(x,b.to,b.id,h);addUnits(x,b.atk);x.vet=Math.min(3,b.vet+1);
       p.wins++;p.morale=Math.min(100,p.morale+4);if(q)lose(def,x);
       if(gen){gen.xp++;gen.lvl=Math.min(3,Math.floor(gen.xp/3))}
     }else{
-      x.u=scale(x.u,1-dLoss,'d'+m.key);x.vet=Math.min(3,x.vet+1);if(q){q.holds++;q.morale=Math.min(100,q.morale+2)}
-      const back=c[m.from];if(back.o===m.id)addUnits(back,survivors);lose(m.id,x);
+      x.vet=Math.min(3,x.vet+1);x.blds.forEach(bl=>bl.hp=1);if(q){q.holds++;q.morale=Math.min(100,q.morale+2)}
+      const back=c[b.from];if(back.o===b.id)addUnits(back,b.atk);lose(b.id,x);
     }
-    fx.push({t:h,k:'battle',from:m.from,to:m.to,won,by:m.id,vs:def,mode:m.mode,key:m.key,u:atk,gone:dead});
+    const last=b.log[b.log.length-1]||{A:0,D:0,tac:b.tac,st:x.st,out:0};
+    fx.push({t:h,k:'battle',from:b.from,to:b.to,won,by:b.id,vs:def,mode:b.mode,key:b.key,u:b.atk0,gone:dead,rounds:b.r});
     const title=p.name+(won?' took ':' was repelled from ')+name+(q?' ('+q.name+')':'');
     say(h,title);
-    reports.push({t:h,ids:[m.id,def],title,lines:[`Terrain ${x.ter}, weather ${weatherAt(m.to,h)}, ${seasonAt(h)}`,
-      `Attack power ${Math.round(A)} against defense ${Math.round(D)}`,`${TACTIC[m.tac]} against ${STANCE[stance]}: ${outplay>0?'attacker outplayed the defense':outplay<0?'defender read the attack':'no advantage'}`,...(pincer?['Pincer attack from two directions, +20%']:[]),`Attackers lost ${dead} of ${before}${ambushed?' (ambushed on the way in)':''}`,
-      won?`Defenders lost ${dbefore}, ${taken} of them captured`:`Defenders lost ${dbefore-sum(x.u)} of ${dbefore}`,
-      ]});
+    reports.push({t:h,ids:[b.id,def],title,lines:[`Terrain ${x.ter}, weather ${weatherAt(b.to,h)}, ${seasonAt(h)}`,
+      ...b.log.map(l=>`Round ${l.r}: attack ${l.A} against defense ${l.D}, ${TACTIC[l.tac]} against ${STANCE[l.st]}${l.out>0?' (attacker read them)':l.out<0?' (defender read it)':''}, ${l.a} attackers and ${l.d} defenders left`),
+      ...(b.pincer?['Pincer attack from two directions, +20%']:[]),`Attackers lost ${dead} of ${before}${b.ambushed?' (ambushed on the way in)':''}`,
+      won?`Defenders lost ${dkilled} of ${dbefore}, ${taken} captured`:`Defenders lost ${dkilled} of ${dbefore}`]});
   }
 
   function strike(o,h){
@@ -158,10 +232,10 @@ function sim(world,players,now,MAP){
     if(w==='nuke'&&nukeBan){say(h,p.name+' defied the nuclear ban');p.money=Math.floor(p.money/2)}
     from.u[w]--;const q=P[x.o],boom={t:h,k:w,from:o.from,to:o.to,by:o.id,vs:x.o,key:o.id+':'+o.n};fx.push(boom);
     if((x.u.shield||0)>0&&rnd('int',o.id,o.n)<Math.min(.85,.35*x.u.shield)){x.u.shield--;boom.stopped=true;say(h,`Missile defense in ${MAP[o.to].n} stopped a ${w} from ${p.name}`);return}
-    if(w==='nuke'){p.nukes++;x.u=scale(x.u,.1,'n'+o.n);x.fac=0;x.infra=0;x.fort=0;x.pop=Math.ceil(x.pop*.3);x.fallout=h+72;x.happy=5;
+    if(w==='nuke'){p.nukes++;x.u=scale(x.u,.1,'n'+o.n);x.blds=[];recount(x);x.pop=Math.ceil(x.pop*.3);x.fallout=h+72;x.happy=5;
       for(const i of MAP[o.to].l){c[i].fallout=Math.max(c[i].fallout,h+24)}
       for(const k in P)P[k].morale=Math.max(0,P[k].morale-5);p.weary=Math.min(100,p.weary+30)}
-    else{x.u=scale(x.u,.75,'m'+o.n);if(x.fac&&rnd('mf',o.id,o.n)<.5)x.fac--;if(x.fort)x.fort--}
+    else{x.u=scale(x.u,.75,'m'+o.n);if(x.fac&&rnd('mf',o.id,o.n)<.5)knock(x,o.to,'fac',1,'m'+o.n,MAP);if(x.fort)knock(x,o.to,'fort',1,'mm'+o.n,MAP)}
     if(q&&!wars[pair(o.id,x.o)]){p.betrayals++;wars[pair(o.id,x.o)]=h}
     say(h,`${p.name} hit ${MAP[o.to].n} with a ${w==='nuke'?'NUKE':'missile'}`);
   }
@@ -181,6 +255,7 @@ function sim(world,players,now,MAP){
     if(!sum(u))return;
     const fuel=Math.ceil(Object.keys(u).reduce((s,k)=>s+u[k]*U[k].o,0));
     const hostile=t.o&&!friends(o.id,t.o);
+    if(mode==='move'&&!(t.o&&friends(o.id,t.o)))return;
     if(hostile&&mode!=='move'&&(has(o.id,t.o,'nap')||ceasefire>h))return;
     const onlyAir=Object.keys(u).every(k=>AIR.includes(k));
     let dur=onlyAir||mode==='para'?1:byLand?2:6;if(mode==='siege')dur+=12;
@@ -212,14 +287,16 @@ function sim(world,players,now,MAP){
       const free=c.map((v,i)=>i).filter(i=>!c[i].o);
       let pool=free.filter(i=>MAP[i].l.length>1&&MAP[i].l.every(j=>!c[j].o));if(!pool.length)pool=free;if(!pool.length)return;
       const k=pool[hash(o.id+o.t)%pool.length],y=c[k];y.o=o.id;const[wealth,people,oil,metal]=stats(MAP[k].n),small=underdog(MAP[k].n);
-      y.u={inf:50+20*people,tank:2*wealth,aa:wealth,art:2*people,sf:small?15:0};y.fac=wealth>=4?2:1;y.infra=1;y.happy=70;y.st='dig';
+      y.u={inf:50+20*people,tank:2*wealth,aa:wealth,art:2*people,sf:small?15:0};y.blds=[];for(let n=0;n<(wealth>=4?2:1);n++)autoPlace(y,k,'fac',MAP);autoPlace(y,k,'infra',MAP);recount(y);y.happy=70;y.st='dig';
       if(p.joined===null){p.money=300+180*wealth+(small?250:0);p.oil=60+70*oil;p.metal=60+50*metal}
       p.capital=k;fx.push({t:h,k:'join',to:k,by:o.id,key:o.id});if(p.joined===null)p.joined=h;else{p.money=Math.max(p.money,300);p.morale=60;p.weary=0}p.peak=Math.max(p.peak,1);say(h,p.name+' rose to power in '+MAP[k].n);return}
     if(p.joined===null)return;
         if(!alive(o.id))return;
     switch(o.k){
     case'go':launch(o,h);break;
-    case'retreat':{const i=moves.findIndex(m=>m.id===o.id&&m.key===o.key);if(i<0)break;const m=moves[i];if(m.ret)break;
+    case'retreat':{const bi=battles.findIndex(b=>b.id===o.id&&b.key===o.key);
+      if(bi>=0){const b=battles[bi];battles.splice(bi,1);moves.push({id:b.id,from:b.to,to:b.from,u:b.atk,mode:'move',tac:'frontal',start:h,eta:h+1,key:b.key+'r',ret:true,vet:b.vet,sea:b.sea});c[b.to].blds.forEach(bl=>bl.hp=1);say(h,p.name+' pulled back from '+MAP[b.to].n);fx.push({t:h,k:'retreat',to:b.to,by:b.id,key:b.key});break}
+      const i=moves.findIndex(m=>m.id===o.id&&m.key===o.key);if(i<0)break;const m=moves[i];if(m.ret)break;
       if(m.fake){moves.splice(i,1);break}const gone=h-m.start;[m.from,m.to]=[m.to,m.from];m.ret=true;m.mode='move';m.start=h-Math.max(0,m.eta-m.start-gone);m.eta=h+gone;
       if(c[m.to].o!==o.id)moves.splice(i,1);break}
     case'build':{if(!x||x.o!==o.id||!U[o.u])break;const d=U[o.u];let n=Math.floor(o.amt);if(!(n>0))break;
@@ -228,8 +305,14 @@ function sim(world,players,now,MAP){
       let price=d.m*(p.gov==='communism'?.85:1);if(o.u==='inf'&&p.pol.conscription)price*=.6;
       n=Math.min(n,Math.floor(p.money/price),d.me?Math.floor(p.metal/d.me):n,500);if(n<1)break;
       p.money-=price*n;p.metal-=d.me*n;addUnits(x,{[o.u]:n});fx.push({t:h,k:'build',to:o.c,by:o.id,unit:o.u,secret:true,key:o.id+':'+o.n});break}
-    case'improve':{if(!x||x.o!==o.id)break;const cost={fac:[200,40],infra:[150,20],fort:[120,30],trench:[40,0]}[o.what];if(!cost)break;
-      const max={fac:5,infra:5,fort:3,trench:3}[o.what];if(x[o.what]>=max||p.money<cost[0]||p.metal<cost[1])break;p.money-=cost[0];p.metal-=cost[1];x[o.what]++;break}
+    case'improve':{if(!x||x.o!==o.id)break;const d=BLD[o.what];if(!d||x.blds.filter(b=>b.b===o.what).length>=d.max||p.money<d.m||p.metal<d.me)break;
+      if(Number.isInteger(o.tx)&&Number.isInteger(o.ty)){const bm=baseMap(o.c,MAP);if(o.tx<0||o.ty<0||o.tx>=BW||o.ty>=BH||!d.ok.includes(bm.t[o.ty][o.tx])||x.blds.some(b=>b.x===o.tx&&b.y===o.ty))break;x.blds.push({b:o.what,x:o.tx,y:o.ty,hp:1});recount(x)}
+      else if(!autoPlace(x,o.c,o.what,MAP))break;
+      p.money-=d.m;p.metal-=d.me;break}
+    case'demolish':{if(!x||x.o!==o.id)break;const n=x.blds.findIndex(b=>b.x===o.tx&&b.y===o.ty);if(n<0)break;const d=BLD[x.blds[n].b];x.blds.splice(n,1);recount(x);p.money+=Math.floor(d.m/2);break}
+    case'deploy':if(x&&x.o===o.id&&MOBILE.includes(o.u)&&[0,1,2].includes(o.line))x.dep={...x.dep,[o.u]:o.line};break;
+    case'tactic':{const b=battles.find(v=>v.id===o.id&&v.key===o.key);if(b&&TACTIC[o.tac])b.tac=o.tac;break}
+    case'focus':{const b=battles.find(v=>v.id===o.id&&v.key===o.key);if(b&&['units','fort','fac'].includes(o.what))b.focus=o.what;break}
     case'stance':if(x&&x.o===o.id&&STANCE[o.what])x.st=o.what;break;
     case'ambush':if(x&&x.o===o.id&&p.money>=60){p.money-=60;x.ambush=1}break;
     case'strike':strike(o,h);break;
@@ -263,7 +346,7 @@ function sim(world,players,now,MAP){
       const lands=owned(o.who);
       if(o.op==='scout'){p.intel[o.who]=h+24;say(h,`Spies mapped ${q.name}'s forces for 24 hours`,o.id)}
       else if(o.op==='decode'){p.decoded[o.who]=h+24;say(h,`Codes broken: you can read ${q.name}'s real orders and feints for 24 hours`,o.id)}
-      else if(o.op==='sabotage'){const t=lands.sort((a,b)=>c[b].fac-c[a].fac)[0];if(t!==undefined){c[t].fac=Math.max(0,c[t].fac-1);c[t].infra=Math.max(0,c[t].infra-1);fx.push({t:h,k:'sabotage',to:t,by:o.id,vs:o.who,secret:true,key:o.id+':'+o.n});say(h,`Sabotage hit ${MAP[t].n}`,o.who);say(h,`Sabotage succeeded in ${MAP[t].n}`,o.id)}}
+      else if(o.op==='sabotage'){const t=lands.sort((a,b)=>c[b].fac-c[a].fac)[0];if(t!==undefined){knock(c[t],t,'fac',1,'sab'+o.n,MAP);knock(c[t],t,'infra',1,'sab2'+o.n,MAP);fx.push({t:h,k:'sabotage',to:t,by:o.id,vs:o.who,secret:true,key:o.id+':'+o.n});say(h,`Sabotage hit ${MAP[t].n}`,o.who);say(h,`Sabotage succeeded in ${MAP[t].n}`,o.id)}}
       else if(o.op==='assassinate'){if(q.gens.length&&rnd('as',o.id,o.n)<.6){const g=q.gens.shift();q.morale-=8;say(h,`${g.name} of ${q.name} was assassinated`)}else say(h,'The assassination failed',o.id)}
       break}
     }
@@ -298,7 +381,7 @@ function sim(world,players,now,MAP){
       else if(e===2){ids.forEach(i=>P[i].food+=150);say(h,'World event: record harvest')}
       else if(e===3){ids.forEach(i=>P[i].morale=Math.min(100,P[i].morale+10));say(h,'World event: world games lift every nation\'s morale')}}
     if(rnd('dis',h)<.04){const i=Math.floor(rnd('di',h)*c.length),x=c[i],kind=['earthquake','flood','drought','hurricane'][Math.floor(rnd('dk',h)*4)];
-      fx.push({t:h,k:kind,to:i,key:'d'});x.u=scale(x.u,.85,'dis'+h);x.happy=Math.max(0,x.happy-15);if(x.infra)x.infra--;if(x.o)say(h,`${kind[0].toUpperCase()+kind.slice(1)} struck ${MAP[i].n}`)}
+      fx.push({t:h,k:kind,to:i,key:'d'});x.u=scale(x.u,.85,'dis'+h);x.happy=Math.max(0,x.happy-15);if(x.infra)knock(x,i,'infra',1,'dis'+h,MAP);if(x.o)say(h,`${kind[0].toUpperCase()+kind.slice(1)} struck ${MAP[i].n}`)}
     if(rnd('pan',h)<.006){const i=Math.floor(rnd('pi',h)*c.length);c[i].sick=h+48;say(h,'A pandemic broke out in '+MAP[i].n)}
     const spread=[];
     c.forEach((x,i)=>{if(x.sick>h){x.u.inf=Math.floor((x.u.inf||0)*(1-.01/(1+tech(x.o,'medicine'))));
@@ -335,17 +418,18 @@ function sim(world,players,now,MAP){
       else if(mine>theirs){x.block=null;say(h,'The blockade of '+MAP[i].n+' was broken')}});
     /* sieges wear down walls before the assault */
     for(const m of moves)if(m.mode==='siege'&&!m.fake&&m.eta-h<=12&&m.eta>h){const x=c[m.to];
-      if(h%4===0&&x.fort)x.fort--;x.trench=Math.max(0,x.trench-(h%3===0?1:0));x.u.inf=Math.floor((x.u.inf||0)*(1-.01-.002*Math.min(10,m.u.art||0)))}
+      if(h%4===0&&x.fort)knock(x,m.to,'fort',1,'sg'+h,MAP);if(h%3===0&&x.trench)knock(x,m.to,'trench',1,'st'+h,MAP);x.u.inf=Math.floor((x.u.inf||0)*(1-.01-.002*Math.min(10,m.u.art||0)))}
   }
 
   let oi=0,h=0;
-  const run=limit=>{for(;;){moves.sort((a,b)=>a.eta-b.eta||(a.key<b.key?-1:1));const m=moves[0],o=orders[oi];
-    const mt=m?m.eta:Infinity,ot=o?o.h:Infinity;if(Math.min(mt,ot)>limit)return;
-    if(mt<=ot){moves.shift();arrive(m,m.eta)}else{oi++;apply(o)}}};
+  const run=limit=>{for(;;){moves.sort((a,b)=>a.eta-b.eta||(a.key<b.key?-1:1));battles.sort((a,b)=>a.next-b.next||(a.key<b.key?-1:1));
+    const m=moves[0],o=orders[oi],b=battles[0],mt=m?m.eta:Infinity,ot=o?o.h:Infinity,bt=b?b.next:Infinity;
+    if(Math.min(mt,ot,bt)>limit)return;
+    if(bt<=mt&&bt<=ot)round(b);else if(mt<=ot){moves.shift();arrive(m,m.eta)}else{oi++;apply(o)}}};
   for(h=1;h<=end;h++){run(h);tick(h)}
   run(end);
   for(const v of council)if(!v.done&&end-v.t>=12){v.done=true;pass(v,end)}
   Object.keys(P).filter(id=>P[id].joined!==null).sort((a,b)=>P[a].joined-P[b].joined||(a<b?-1:1)).forEach((id,i)=>{P[id].color=COLORS[i]||`hsl(${Math.round(i*137.5)%360} 75% 60%)`;const lands=owned(id);P[id].inc=lands.length?income(id,lands,end):null});
-  return{c,P,fx,moves,news,chat,reports,treaty,offers,wars,council,complaints:events,h:end,over:gh(now)>=SEASON,nukeBan,ceasefire,friends,has,pair};
+  return{c,P,fx,moves,battles,round:ROUND,rounds:ROUNDS,news,chat,reports,treaty,offers,wars,council,complaints:events,h:end,over:gh(now)>=SEASON,nukeBan,ceasefire,friends,has,pair};
 }
-if(typeof module!=='undefined')module.exports={sim,stats,underdog,worth,TACTIC,STANCE,COLORS,U,MOBILE,H,TECH,GOV,POL,GEN,ACH,weatherAt,seasonAt,SEASON};
+if(typeof module!=='undefined')module.exports={coverOf,tileAt,TMULT,baseMap,approachDir,exposure,defMult,BLD,BW,BH,LINE,LINEW,sim,stats,underdog,worth,TACTIC,STANCE,COLORS,U,MOBILE,H,TECH,GOV,POL,GEN,ACH,weatherAt,seasonAt,SEASON};

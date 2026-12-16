@@ -1,6 +1,8 @@
 /* Long Conquest map renderer: WebGL ocean, cached terrain, and a live layer for armies, weather and effects.
    It only draws. The rules live in engine.js. */
 const Gfx=(()=>{
+const DBG=window.DBG={};let lvl=2,paused=false,ema=16,slow=0;
+const WS=()=>lvl>=2?.8:lvl===1?.6:.45;
 const WW=1000,WH=560,TAU=Math.PI*2,SHORT={'United States of America':'United States'};
 const box=document.getElementById('mapbox');
 const cv=id=>document.getElementById(id);
@@ -19,11 +21,26 @@ const allLand=new Path2D();paths.forEach(p=>allLand.addPath(p));allLand.addPath(
 const icePath=new Path2D(GEO.ice),lakePath=new Path2D(GEO.lakes),riverPath=new Path2D(GEO.rivers),spherePath=new Path2D(GEO.sphere),gratPath=new Path2D(GEO.grat);
 const borderPaths=Object.entries(GEO.borders).map(([k,d])=>{const[i,j]=k.split('-').map(Number);return{i,j,p:new Path2D(d),d}});
 const iconPaths={};for(const k in ICONS)iconPaths[k]=new Path2D(ICONS[k]);
-/* bounding box of each country's largest piece */
-const bbox=GEO.detail.map((d,i)=>{let best=null;for(const part of d.split('M')){if(!part)continue;const n=part.match(/-?\d+(\.\d+)?/g);if(!n)continue;
-  let a=1e9,b=1e9,c=-1e9,e=-1e9;for(let k=0;k+1<n.length;k+=2){const x=+n[k],y=+n[k+1];if(x<a)a=x;if(x>c)c=x;if(y<b)b=y;if(y>e)e=y}
-  if(!best||(c-a)*(e-b)>best[4])best=[a,b,c,e,(c-a)*(e-b)]}
-  return best||[MAP[i].c[0]-1,MAP[i].c[1]-1,MAP[i].c[0]+1,MAP[i].c[1]+1,4]});
+/* every country as parsed rings: used for fast hit tests and for cheap simplified outlines */
+const parseRings=d=>{const out=[];for(const part of d.split('M')){if(!part)continue;const n=part.match(/-?\d+(\.\d+)?/g);if(!n||n.length<4)continue;const a=new Float32Array(n.length);let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(let k=0;k<n.length;k+=2){const x=a[k]=+n[k],y=a[k+1]=+n[k+1];if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}out.push({a,b:[x0,y0,x1,y1],area:(x1-x0)*(y1-y0)})}return out};
+const rings=GEO.detail.map(parseRings);
+/* bounding box of each country's largest piece (used for labels and fly-to) and of the whole country (used for culling) */
+const bbox=rings.map((rs,i)=>{let best=null;for(const r of rs)if(!best||r.area>best[4])best=[...r.b,r.area];return best||[MAP[i].c[0]-1,MAP[i].c[1]-1,MAP[i].c[0]+1,MAP[i].c[1]+1,4]});
+const wbox=rings.map((rs,i)=>{if(!rs.length)return bbox[i];const b=[1e9,1e9,-1e9,-1e9];for(const r of rs){b[0]=Math.min(b[0],r.b[0]);b[1]=Math.min(b[1],r.b[1]);b[2]=Math.max(b[2],r.b[2]);b[3]=Math.max(b[3],r.b[3])}return b});
+function dp(a,tol){const n=a.length/2;if(n<8)return a;const keep=new Uint8Array(n);keep[0]=keep[n-1]=1;const st=[[0,n-1]],t2=tol*tol;
+  while(st.length){const[s,e]=st.pop();let md=0,mi=-1;const ax=a[s*2],ay=a[s*2+1],bx=a[e*2],by=a[e*2+1],dx=bx-ax,dy=by-ay,l2=dx*dx+dy*dy;
+    for(let k=s+1;k<e;k++){const px=a[k*2]-ax,py=a[k*2+1]-ay;let d;if(!l2)d=px*px+py*py;else{const u=Math.max(0,Math.min(1,(px*dx+py*dy)/l2)),qx=px-u*dx,qy=py-u*dy;d=qx*qx+qy*qy}if(d>md){md=d;mi=k}}
+    if(md>t2&&mi>0){keep[mi]=1;st.push([s,mi],[mi,e])}}
+  const o=[];for(let k=0;k<n;k++)if(keep[k])o.push(a[k*2],a[k*2+1]);return o}
+const toPath=(rs,tol,close)=>{const p=new Path2D;for(const r of rs){const o=dp(r.a,tol);p.moveTo(o[0],o[1]);for(let k=2;k<o.length;k+=2)p.lineTo(o[k],o[k+1]);if(close)p.closePath()}return p};
+const TOLS=[.5,.2,.08,.03],lodOf=z=>z<2?0:z<5?1:z<12?2:3,simpCache=new Map;
+const simp=(i,z)=>{const L=lodOf(z),key=i*4+L;let p=simpCache.get(key);if(!p){p=toPath(rings[i],TOLS[L],true);simpCache.set(key,p)}return p};
+const borderRings=borderPaths.map(b=>parseRings(b.d));
+const simpBorder=(n,z)=>{const L=lodOf(z),key=-1-(n*4+L);let p=simpCache.get(key);if(!p){p=toPath(borderRings[n],TOLS[L],false);simpCache.set(key,p)}return p};
+const borderPts=borderRings.map(rs=>{const o=[];for(const r of rs)for(let k=0;k<r.a.length;k+=2)o.push(r.a[k],r.a[k+1]);return o});
+const inRing=(a,x,y)=>{let c=false;for(let i=0,j=a.length-2;i<a.length;j=i,i+=2){const yi=a[i+1],yj=a[j+1];if((yi>y)!==(yj>y)&&x<(a[j]-a[i])*(y-yi)/(yj-yi)+a[i])c=!c}return c};
+function hitCountry(x,y){for(let i=0;i<rings.length;i++){const w=wbox[i];if(x<w[0]||x>w[2]||y<w[1]||y>w[3])continue;let c=false;for(const r of rings[i]){const b=r.b;if(x<b[0]||x>b[2]||y<b[1]||y>b[3])continue;if(inRing(r.a,x,y))c=!c}if(c)return i}return -1}
 const bySize=MAP.map((m,i)=>i).sort((a,b)=>bbox[b][4]-bbox[a][4]);
 /* projection, the same Natural Earth maths the art was built with */
 function project(lon,lat){const l=lon*Math.PI/180,p=lat*Math.PI/180,p2=p*p,p4=p2*p2;
@@ -47,9 +64,9 @@ function limit(c){c.z=clamp(c.z,minZ(),maxZ());const hw=W/c.z/2,hh=Hh/c.z/2;
 const toScreen=(x,y)=>[(x-cam.x)*cam.z+W/2,(y-cam.y)*cam.z+Hh/2];
 const toWorld=(sx,sy)=>[(sx-W/2)/cam.z+cam.x,(sy-Hh/2)/cam.z+cam.y];
 function resize(){const r=box.getBoundingClientRect();if(!r.width)return false;
-  W=r.width;Hh=r.height;dpr=Math.min(devicePixelRatio||1,opts.quality==='high'?2:1.25);
+  W=r.width;Hh=r.height;dpr=Math.min(devicePixelRatio||1,opts.quality==='high'?1.5:1);
   for(const c of [live]){c.width=Math.round(W*dpr);c.height=Math.round(Hh*dpr)}
-  water.width=Math.round(W*Math.min(dpr,1.25));water.height=Math.round(Hh*Math.min(dpr,1.25));
+  water.width=Math.round(W*WS());water.height=Math.round(Hh*WS());
   if(first){goal.z=W<700?Math.max(minZ(),Hh/520):minZ();goal.x=W<700?520:500;limit(goal);cam={...goal};first=false}
   limit(goal);dirty=true;return true}
 new ResizeObserver(resize).observe(box);
@@ -60,16 +77,15 @@ function zoomAt(k,sx=W/2,sy=Hh/2){const before=[(sx-W/2)/goal.z+goal.x,(sy-Hh/2)
   goal.x=before[0]-(sx-W/2)/goal.z;goal.y=before[1]-(sy-Hh/2)/goal.z;limit(goal)}
 
 /* input */
-const pts=new Map;let moved=0,lastMove=0,hover=-1,onTap=()=>{},dragging=false;
-const hitCtx=make(1,1).getContext('2d');
+let pendHover=null;const pts=new Map;let moved=0,lastMove=0,hover=-1,onTap=()=>{},dragging=false;
 function countryAt(sx,sy){const[x,y]=toWorld(sx,sy);
-  for(let i=0;i<paths.length;i++){const b=bbox[i];if(hitCtx.isPointInPath(paths[i],x,y))return i}
+  {const h=hitCountry(x,y);if(h>=0)return h}
   let best=-1,d=14/cam.z;MAP.forEach((m,i)=>{const v=Math.hypot(m.c[0]-x,m.c[1]-y);if(v<d){d=v;best=i}});return best}
 const local=e=>{const r=box.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
 live.addEventListener('wheel',e=>{e.preventDefault();zoomAt(Math.exp(-e.deltaY*.0016),...local(e))},{passive:false});
 live.onpointerdown=e=>{audio();pts.set(e.pointerId,local(e));moved=pts.size===1?0:99;vel.x=vel.y=0;dragging=true;goal={...cam};try{live.setPointerCapture(e.pointerId)}catch(x){}};
 live.onpointermove=e=>{const p=pts.get(e.pointerId),n=local(e);
-  if(!p){if(e.pointerType==='mouse'){hover=countryAt(...n);live.style.cursor=hover<0?'grab':'pointer'}return}
+  if(!p){if(e.pointerType==='mouse')pendHover=n;return}
   const dx=n[0]-p[0],dy=n[1]-p[1];
   if(pts.size===2){const o=[...pts].find(q=>q[0]!==e.pointerId)[1],was=Math.hypot(p[0]-o[0],p[1]-o[1]),is=Math.hypot(n[0]-o[0],n[1]-o[1]);
     if(was&&is){zoomAt(is/was,(n[0]+o[0])/2,(n[1]+o[1])/2);cam={...goal}}}
@@ -77,7 +93,7 @@ live.onpointermove=e=>{const p=pts.get(e.pointerId),n=local(e);
   pts.set(e.pointerId,n)};
 live.onpointerup=e=>{pts.delete(e.pointerId);if(!pts.size){dragging=false;if(moved<8){vel.x=vel.y=0;const i=countryAt(...local(e));if(i>=0)onTap(i)}else if(performance.now()-lastMove>80)vel.x=vel.y=0}};
 live.onpointercancel=e=>{pts.delete(e.pointerId);dragging=pts.size>0};
-live.onpointerleave=()=>hover=-1;
+live.onpointerleave=()=>{hover=-1;pendHover=null};
 live.ondblclick=e=>zoomAt(2,...local(e));
 
 /* ---------- ocean (WebGL) ---------- */
@@ -85,7 +101,7 @@ let gl=null,uni={},waterReady=false;
 function initWater(image){
   const d=make(image.width,image.height),dx=d.getContext('2d',{willReadFrequently:true});dx.drawImage(image,0,0);
   try{waterData={d:dx.getImageData(0,0,d.width,d.height).data,w:d.width,h:d.height}}catch(e){}
-  gl=water.getContext('webgl',{antialias:false,alpha:false,powerPreference:'low-power'});if(!gl)return;
+  gl=water.getContext('webgl',{antialias:false,alpha:false,powerPreference:'high-performance'});if(!gl)return;
   const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o};
   const prog=gl.createProgram();
   gl.attachShader(prog,sh(gl.VERTEX_SHADER,'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'));
@@ -219,7 +235,7 @@ function syncStatic(now){
   if(shot&&!need){const r=cam.z/shot.z,dx=Math.abs(cam.x-shot.x)*cam.z,dy=Math.abs(cam.y-shot.y)*cam.z,settled=Math.abs(goal.z-cam.z)<cam.z*.002&&Math.abs(goal.x-cam.x)*cam.z<.4&&Math.abs(goal.y-cam.y)*cam.z<.4&&!dragging;
     const off=dx>W*MARGIN*.9||dy>Hh*MARGIN*.9||r<.75||r>1.45;
     need=(off&&now-lastPaint>160)||(settled&&(r!==1||dx>.5||dy>.5))}
-  if(need){paintStatic();dirty=false;lastPaint=now}
+  if(need){const t0=performance.now();paintStatic();DBG.lastPaint=Math.round(performance.now()-t0);dirty=false;lastPaint=now}
   const r=cam.z/shot.z,w=W*(1+MARGIN*2),h=Hh*(1+MARGIN*2),x=W/2+(shot.x-cam.x)*cam.z-w*r/2,y=Hh/2+(shot.y-cam.y)*cam.z-h*r/2;
   land.style.transform=`translate(${x}px,${y}px) scale(${r})`}
 
@@ -304,6 +320,8 @@ function missile(e){const a=MAP[e.from].c,b=MAP[e.to].c,nuke=e.k==='nuke',dur=nu
     banner(b[0],b[1],'NUCLEAR STRIKE','#ffe14d',.4)})}
 function play(e,replay){
   if(e.secret&&e.by!==st.uid&&e.vs!==st.uid)return;
+  if(e.k==='clash'){const[x,y]=MAP[e.to].c;explosion(x,y,1);ring(x,y,'#ff6b6b',80,1.2,5);sound('boom');if(e.by===st.uid||e.vs===st.uid){banner(x,y,'BATTLE!','#ff6b6b');sound('alert')}return}
+  if(e.k==='reinforce'||e.k==='retreat')return;
   if(e.k==='battle')battle(e,replay);else if(e.k==='missile'||e.k==='nuke')missile(e);
   else{const[x,y]=MAP[e.to].c;
     if(e.k==='join'){const col=st.S.P[e.by]?.color||'#fff';for(let i=0;i<4;i++)ring(x,y,col,110,1.8,6,i*.35);burst(x,y,40,FLASH,{speed:110,size:3,life:1.6,g:90,grow:0});banner(x,y,'A NEW POWER RISES',col,.3);sound(e.by===st.uid?'win':'alert')}
@@ -357,7 +375,7 @@ function drawFog(t,now){if(!fogOn)return;
     c.globalCompositeOperation='destination-in';c.drawImage(fogMask,0,0,750,420)}
   const[x,y]=toScreen(0,0);fx.globalAlpha=.9;fx.drawImage(fogCv,x,y,1000*cam.z,560*cam.z);fx.globalAlpha=1}
 let cloudPat;
-function drawClouds(t){if(!opts.clouds||opts.quality!=='high')return;const a=clamp(.46-(cam.z/minZ()-1)*.12,0,.4);if(a<=.02)return;
+function drawClouds(t){if(!opts.clouds||opts.quality!=='high'||lvl<2)return;const a=clamp(.46-(cam.z/minZ()-1)*.12,0,.4);if(a<=.02)return;
   cloudPat||=fx.createPattern(cloudTile,'repeat');const k=cam.z*2.1,[ox,oy]=toScreen((t*2.2)%(512*2.1),0);
   fx.save();worldSpace();fx.clip(spherePath);screenSpace();fx.globalAlpha=a;fx.translate(ox,oy);fx.scale(k,k);fx.fillStyle=cloudPat;fx.fillRect(-ox/k,-oy/k,W/k,Hh/k);fx.restore()}
 /* day and night follow the real sun (or the game clock at test speed) */
@@ -372,7 +390,7 @@ function paintNight(){
   m.putImageData(a,0,0);s.putImageData(b,0,0);
   const l=lights.getContext('2d');l.globalCompositeOperation='source-over';l.clearRect(0,0,1000,560);if(night.ready){l.drawImage(night,0,0,1000,560);l.globalCompositeOperation='destination-in';l.drawImage(nightMask,0,0,1000,560)}}
 function drawNight(now){if(!opts.night)return;if(now-lastNight>(st&&st.world.speed>1?900:20000)||!grid){paintNight();if(night.ready)lastNight=now}
-  const[x,y]=toScreen(0,0),w=1000*cam.z,h=560*cam.z;fx.drawImage(nightShade,x,y,w,h);fx.globalCompositeOperation='lighter';fx.globalAlpha=.85;fx.drawImage(lights,x,y,w,h);fx.globalAlpha=1;fx.globalCompositeOperation='source-over'}
+  const[x,y]=toScreen(0,0),w=1000*cam.z,h=560*cam.z;fx.drawImage(nightShade,x,y,w,h);if(lvl>=1){fx.globalCompositeOperation='lighter';fx.globalAlpha=.85;fx.drawImage(lights,x,y,w,h);fx.globalAlpha=1;fx.globalCompositeOperation='source-over'}}
 
 /* ---------- ambient life ---------- */
 const LANES=[[[-74,40],[-45,44],[-12,49]],[[-80,25],[-55,22],[-20,30],[-10,36]],[[-125,38],[-160,35],[180,33],[145,34]],[[104,1],[88,6],[73,8],[60,14],[44,12]],[[18,-36],[50,-30],[80,-12],[96,4]],[[-38,-6],[-15,-20],[15,-35]],[[-79,8],[-100,0],[-130,-15],[-170,-25]],[[122,26],[140,10],[155,-10],[165,-30]],[[-45,-25],[-42,0],[-25,20],[-12,40]]]
@@ -397,7 +415,7 @@ function effectsOnLand(t,dt){const S=st.S,z=cam.z,h=gameHour();
       blob(FIRE,x+ox,y+oy,u*(.22+.07*Math.sin(t*13+p*5+i)),.85*(1-old))}}
     if(x_.fallout>h){const pulse=.5+.5*Math.sin(t*2+i);blob(TOXIC,x,y,u*(2+pulse*.3),.35+pulse*.15);for(let k=0;k<7;k++){const q=(t*.16+k/7)%1;blob(TOXIC,x+Math.sin(k*9+t*.7)*u,y+u*.6-q*u*2,u*.14,(1-q)*.8)}put('nuke','#d9ff4a',x,y,u*.9,t*.6)}
     if(x_.sick>h){for(let k=0;k<12;k++){const a=k*2.4+t*(.3+rnd2(k)*.5),r=u*(.4+rnd2(k,i)*1.1);blob(PLAGUE,x+Math.cos(a)*r,y+Math.sin(a*1.3)*r*.6,u*(.12+rnd2(i,k)*.14),.75)}}
-    if(!opts.weather||!see||z<minZ()*1.15&&i%2)continue;
+    if(!opts.weather||lvl<1||!see||z<minZ()*1.15&&i%2)continue;
     const w=weatherAt(i,Math.max(0,Math.floor(h)));
     if(w==='storm'){const drift=Math.sin(t*.25+i)*u*.5,cx=x+drift,cy=y-u*1.15;
       for(let k=0;k<7;k++)blob('52,62,80',cx+(k-3)*u*.36,cy+Math.sin(k*2+i+t*.6)*u*.13,u*(.5+rnd2(i,k)*.25),.7);
@@ -504,6 +522,11 @@ function armies(t,dt){const S=st.S,h=gameHour();
     for(let n=0;n<3;n++){const q=t*.6+n*TAU/3;put('navy',c.color,x+Math.cos(q)*r,y+Math.sin(q)*r*.6,16,0,Math.sin(q)>0?-1:1)}});
 }
 
+function clashes(t){for(const b of st.S.battles){const[x,y]=toScreen(...MAP[b.to].c),p=(t*1.4)%1;if(x<-60||y<-60||x>W+60||y>Hh+60)continue;
+  fx.strokeStyle=`rgba(255,80,50,${1-p})`;fx.lineWidth=3;fx.beginPath();fx.ellipse(x,y,14+p*34,(14+p*34)*.6,0,0,TAU);fx.stroke();
+  for(let k=0;k<4;k++){const q=(t*.8+k/4)%1;blob(SMOKE,x+Math.sin(k*3+t)*8,y-q*34,6+q*12,.6*(1-q));blob(FIRE,x+(k-1.5)*5,y-4-q*10,5,.8*(1-q))}
+  if(Math.random()<.05)blob(FLASH,x+(Math.random()-.5)*20,y+(Math.random()-.5)*10,12,.9);
+  badge(x,y-30,`BATTLE ${b.log.length+1}/${st.S.rounds}`,'#ff6b6b',false,true)}}
 /* tutorial pointer: a bouncing arrow and ring on a country */
 let hintI=-1;
 function drawHint(t){if(hintI<0)return;const[x,y]=toScreen(...MAP[hintI].c),p=(t*1.2)%1,bob=Math.abs(Math.sin(t*4))*10;
@@ -519,19 +542,20 @@ function worldSpace(){const k=cam.z*dpr;fx.setTransform(k,0,0,k,live.width/2-cam
 const screenSpace=()=>fx.setTransform(dpr,0,0,dpr,jx*dpr,jy*dpr);
 let jx=0,jy=0;
 function outlines(t){const S=st.S,z=cam.z;worldSpace();fx.lineJoin='round';fx.lineCap='round';
-  if(hover>=0&&hover!==st.sel&&!st.quiz){fx.fillStyle='rgba(255,255,255,.13)';fx.fill(paths[hover]);fx.strokeStyle='rgba(255,255,255,.8)';fx.lineWidth=1.5/z;fx.stroke(paths[hover])}
+  const vx0=cam.x-W/z/2-4,vx1=cam.x+W/z/2+4,vy0=cam.y-Hh/z/2-4,vy1=cam.y+Hh/z/2+4,vis=i=>{const b=wbox[i];return b[2]>vx0&&b[0]<vx1&&b[3]>vy0&&b[1]<vy1};
+  if(hover>=0&&hover!==st.sel&&!st.quiz&&vis(hover)){const hp=simp(hover,z);fx.fillStyle='rgba(255,255,255,.13)';fx.fill(hp);fx.strokeStyle='rgba(255,255,255,.8)';fx.lineWidth=1.5/z;fx.stroke(hp)}
   if(st.sel!==null&&!st.quiz){
-    fx.setLineDash([6/z,5/z]);fx.lineDashOffset=-t*18/z;fx.strokeStyle='rgba(255,211,92,.95)';fx.lineWidth=1.8/z;for(const i of st.near)fx.stroke(paths[i]);fx.setLineDash([]);
-    const p=paths[st.sel],pulse=.5+.5*Math.sin(t*4);
+    fx.setLineDash([6/z,5/z]);fx.lineDashOffset=-t*18/z;fx.strokeStyle='rgba(255,211,92,.95)';fx.lineWidth=1.8/z;for(const i of st.near)if(vis(i))fx.stroke(simp(i,z));fx.setLineDash([]);
+    const p=simp(st.sel,z),pulse=.5+.5*Math.sin(t*4);
     fx.strokeStyle=`rgba(255,240,190,${.16+pulse*.14})`;fx.lineWidth=(11+pulse*6)/z;fx.stroke(p);fx.strokeStyle='rgba(255,226,130,.55)';fx.lineWidth=5/z;fx.stroke(p);fx.strokeStyle='#fff';fx.lineWidth=2/z;fx.stroke(p);
     fx.fillStyle=`rgba(255,235,170,${.08+pulse*.07})`;fx.fill(p)}
   if(!st.quiz){
     /* war fronts burn along the shared border */
-    const fronts=borderPaths.filter(b=>{const a=S.c[b.i].o,c=S.c[b.j].o;return a&&c&&a!==c&&S.wars[S.pair(a,c)]!==undefined});
-    for(const b of fronts){const pulse=.5+.5*Math.sin(t*6+b.i);fx.strokeStyle=`rgba(255,70,30,${.25+pulse*.25})`;fx.lineWidth=(10+pulse*5)/z;fx.stroke(b.p);fx.strokeStyle='#ff5a2c';fx.lineWidth=3.5/z;fx.stroke(b.p);
-      fx.setLineDash([5/z,9/z]);fx.lineDashOffset=t*34/z;fx.strokeStyle='#ffe58a';fx.lineWidth=2/z;fx.stroke(b.p);fx.setLineDash([])}
+    const fronts=borderPaths.map((b,n)=>(b.n=n,b)).filter(b=>{const a=S.c[b.i].o,c=S.c[b.j].o;return a&&c&&a!==c&&S.wars[S.pair(a,c)]!==undefined&&(vis(b.i)||vis(b.j))});
+    for(const b of fronts){const sp=simpBorder(b.n,z);const pulse=.5+.5*Math.sin(t*6+b.i);fx.strokeStyle=`rgba(255,70,30,${.25+pulse*.25})`;fx.lineWidth=(10+pulse*5)/z;fx.stroke(sp);fx.strokeStyle='#ff5a2c';fx.lineWidth=3.5/z;fx.stroke(sp);
+      fx.setLineDash([5/z,9/z]);fx.lineDashOffset=t*34/z;fx.strokeStyle='#ffe58a';fx.lineWidth=2/z;fx.stroke(sp);fx.setLineDash([])}
     screenSpace();
-    for(const b of fronts){const n=b.d.match(/-?\d+(\.\d+)?/g);for(let k=0;k<3;k++){const j=Math.floor(rnd2(Math.floor(t*2.5)+k*7,b.i+b.j)*(n.length/2))*2,[x,y]=toScreen(+n[j],+n[j+1]),q=(t*2.5)%1;
+    for(const b of fronts){const n=borderPts[b.n];if(!n.length)continue;for(let k=0;k<3;k++){const j=Math.floor(rnd2(Math.floor(t*2.5)+k*7,b.i+b.j)*(n.length/2))*2,[x,y]=toScreen(n[j],n[j+1]),q=(t*2.5)%1;if(x<-20||y<-20||x>W+20||y>Hh+20)continue;
       blob(FIRE,x,y-q*8,4+q*9,1-q);blob(SMOKE,x+q*6,y-q*20,3+q*10,.6*(1-q))}}
     /* trade routes and alliances between capitals */
     for(const[key,tr]of Object.entries(S.treaty)){const[p,q]=key.split('+'),A=S.P[p],B=S.P[q];if(!A||!B||A.capital===null||B.capital===null||!(tr.trade||tr.ally||tr.vassal))continue;
@@ -544,32 +568,36 @@ function outlines(t){const S=st.S,z=cam.z;worldSpace();fx.lineJoin='round';fx.li
 /* ---------- main loop ---------- */
 let prev=performance.now(),lastWater=0;
 function frame(now){requestAnimationFrame(frame);
+  if(paused){prev=now;return}
   if(!box.offsetWidth||W<2){resize();return}
-  const dt=Math.min(.05,(now-prev)/1000);prev=now;const t=now/1000;
+  const dt=Math.min(.05,(now-prev)/1000);
+  if(dt>0&&now-prev<250){ema+=((now-prev)-ema)*.05;if(ema>26&&lvl>0&&++slow>120){lvl--;slow=0;ema=16;resize();lastWater=0;dirty=true;DBG.lvl=lvl}else if(ema<=26)slow=0}
+  prev=now;const t=now/1000;
+  if(pendHover){const n=pendHover;pendHover=null;if(!dragging){hover=countryAt(...n);live.style.cursor=hover<0?'grab':'pointer'}}
   if(!dragging&&(Math.abs(vel.x)>.02||Math.abs(vel.y)>.02)){goal.x+=vel.x*dt*60;goal.y+=vel.y*dt*60;vel.x*=Math.pow(.9,dt*60);vel.y*=Math.pow(.9,dt*60);limit(goal);cam.x=goal.x;cam.y=goal.y}
   const e=1-Math.pow(.001,dt*1.6);cam.z=Math.exp(lerp(Math.log(cam.z),Math.log(goal.z),e));cam.x=lerp(cam.x,goal.x,e);cam.y=lerp(cam.y,goal.y,e);
   if(Math.abs(cam.z-goal.z)<goal.z*.001)cam.z=goal.z;if(Math.abs(cam.x-goal.x)*cam.z<.2)cam.x=goal.x;if(Math.abs(cam.y-goal.y)*cam.z<.2)cam.y=goal.y;
   shake*=Math.pow(.02,dt);jx=calm||shake<.3?0:(Math.random()-.5)*shake;jy=calm||shake<.3?0:(Math.random()-.5)*shake;
   const moving=cam.z!==goal.z||cam.x!==goal.x||cam.y!==goal.y||dragging;
-  if(moving||now-lastWater>(opts.quality==='high'?33:200)){drawWater(t);lastWater=now}
+  if(!DBG.water&&(moving||now-lastWater>(lvl>=2&&opts.quality==='high'?33:lvl===1?66:200))){drawWater(t);lastWater=now}
   syncStatic(now);if(jx||jy)land.style.transform=`translate(${jx}px,${jy}px) `+land.style.transform;
   water.style.transform=jx||jy?`translate(${jx}px,${jy}px) scale(1.04)`:'';
   fx.setTransform(1,0,0,1,0,0);fx.clearRect(0,0,live.width,live.height);screenSpace();
-  drawNight(now);
+  if(!DBG.night)drawNight(now);
   if(st&&st.S){
-    if(!st.quiz)ambient(t);
-    outlines(t);drawFog(t,now);
-    if(!st.quiz){effectsOnLand(t,dt);garrisons(t);armies(t,dt);homing(t);drawHint(t)}
+    if(!st.quiz&&!DBG.ambient&&lvl>=2)ambient(t);
+    if(!DBG.outlines)outlines(t);if(!DBG.fog)drawFog(t,now);
+    if(!st.quiz){if(!DBG.eff)effectsOnLand(t,dt);if(!DBG.garr)garrisons(t);if(!DBG.arm)armies(t,dt);clashes(t);homing(t);drawHint(t)}
   }
   stepParts(dt);
   {const cur=acts;acts=[];for(const a of cur){a.t+=dt;if(a.t<0){acts.push(a);continue}if(a.once){a.once();continue}if(a.t>a.dur)continue;a.draw(a.t);acts.push(a)}}
-  drawClouds(t);
+  if(!DBG.clouds)drawClouds(t);
   if(flash>0){fx.setTransform(1,0,0,1,0,0);fx.fillStyle=`rgba(255,250,225,${flash*.92})`;fx.fillRect(0,0,live.width,live.height);flash-=dt*1.3}
 }
 buildTiles();resize();requestAnimationFrame(frame);
 if(document.fonts)document.fonts.ready.then(()=>dirty=true);
 
-return{update,fly,look,hint(i){hintI=i},zoomAt,sound,opts,
+return{update,fly,look,hint(i){hintI=i},zoomAt,sound,opts,pause(b){paused=!!b;if(!b){prev=performance.now();dirty=true}},toScreen,toWorld,get cam(){return cam},get level(){return lvl},
   set(k,v){opts[k]=v;store.set(k,typeof v==='boolean'?(k==='sound'?(v?'on':'off'):(v?'1':'0')):v);if(k==='sound'&&v)audio();if(k==='quality'){resize();lastWater=0}if(k==='night')lastNight=-1e9;dirty=true},
   onTap(fn){onTap=fn},
   world(){goal.z=minZ();goal.x=500;goal.y=287;limit(goal)},
