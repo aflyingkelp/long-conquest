@@ -4,7 +4,7 @@ let uid='you',canWrite=true,owner=false,world={start:Date.now(),speed:12,banned:
 
 const f=n=>Math.floor(n),dur=hours=>{const s=Math.max(0,hours*3600/world.speed);return s<60?Math.ceil(s)+'s':s<3600?Math.ceil(s/60)+'m':s<172800?f(s/3600)+'h '+f(s%3600/60)+'m':f(s/86400)+' days'};
 const btn=(label,o,extra='')=>`<button data-o="${esc(JSON.stringify(o))}" ${extra}>${esc(label)}</button>`;
-const opt=(v,l)=>`<option value="${esc(v)}">${esc(l)}</option>`;
+const opt=(v,l,s)=>`<option value="${esc(v)}"${s?' selected':''}>${esc(l)}</option>`;
 const h3=t=>`<h3>${t}</h3>`,p_=(t,c='')=>`<p class="${c}">${t}</p>`,row=(...x)=>`<div class="row">${x.join('')}</div>`;
 const who=id=>S.P[id]?`<span class="dot" style="background:${S.P[id].color||'#888'};color:${S.P[id].color||'#888'}"></span>${esc(S.P[id].name)}`:'Unclaimed';
 const units=u=>MOBILE.concat('missile','shield','nuke').filter(k=>u[k]>0).map(k=>`${U[k].n} ${u[k]}`).join(', ')||'no units';
@@ -56,7 +56,7 @@ function nationTab(){
   h+=h3('Policies')+Object.entries(POL).map(([k,d])=>row(btn(me.pol[k]?'On':'Off',{k:'policy',what:k,on:!me.pol[k]},me.pol[k]?'class="main"':''),`<span>${d}</span>`)).join('');
   h+=h3('Tech tree')+Object.entries(TECH).map(([k,d])=>{const l=me.tech[k]||0;return row(btn(l<3?`Level ${l+1} (${300*(l+1)})`:'Max',{k:'tech',what:k},l<3?'':'disabled'),`<span>${d}, now ${l}</span>`)}).join('');
   h+=h3('Generals')+list(me.gens.map(g=>`${g.name}, ${g.trait}, level ${g.lvl}`))+row(...Object.entries(GEN).map(([k,d])=>btn('Hire '+d+' 250',{k:'general',what:k})));
-  h+=h3('Home front and money')+row(btn('Propaganda (100)',{k:'propaganda'}),btn('Borrow 500',{k:'loan'}),btn('Repay debt',{k:'repay'}),...['food','oil','metal'].map(r=>btn(`Black market: 60 ${r} (150)`,{k:'market',res:r})));
+  h+=h3('Home front and money')+row(btn('Propaganda (100)',{k:'propaganda'}),btn('Borrow 500',{k:'loan'}),btn('Repay debt',{k:'repay'}));
   const pw=Object.entries(me.pows).filter(([,n])=>n);
   h+=h3('Prisoners of war')+list(pw.map(([id,n])=>`${n} from ${who(id)} ${btn('Return them',{k:'pows',who:id,act:'return'})} ${btn('Make them work',{k:'pows',who:id,act:'work'})}`));
   return h;
@@ -84,6 +84,16 @@ function warTab(){
   h3('World news')+list(S.news.filter(n=>!n.to||n.to===uid).slice(-50).reverse().map(n=>`${esc(n.s)} <span class="dim">${dur(S.h-n.t)} ago</span>`));
 }
 
+function marketTab(){
+  const me=S.P[uid],R=['money','food','oil','metal'],ro=(id,v)=>R.map(r=>opt(r,r)).join('');
+  let h=p_('Post a trade and other players can accept it. What you offer is held until someone accepts or you cancel.','dim');
+  h+=h3('Post an offer')+row('<span>Give</span>',`<input id="mg_amt" type="number" min="1" value="100" aria-label="Give amount">`,`<select id="mg_res" aria-label="Give resource">${ro()}</select>`)+row('<span>Want</span>',`<input id="mw_amt" type="number" min="1" value="100" aria-label="Want amount">`,`<select id="mw_res" aria-label="Want resource">${R.map(r=>opt(r,r,r==='food')).join('')}</select>`)+row('<button data-a="listit" class="main">Post offer</button>');
+  const L=S.listings||[],mine=L.filter(l=>l.id===uid),rest=L.filter(l=>l.id!==uid);
+  h+=h3('Open offers')+(rest.length?rest.map(l=>row(`<span><b>${who(l.id)}</b> gives ${l.gamt} ${l.give} for ${l.wamt} ${l.want}</span>`,btn('Accept',{k:'accept',key:l.key},me[l.want]>=l.wamt?'class="main"':'disabled'))).join(''):p_('No offers from others yet.','dim'));
+  h+=h3('Your offers')+(mine.length?mine.map(l=>row(`<span>${l.gamt} ${l.give} for ${l.wamt} ${l.want}</span>`,btn('Cancel',{k:'cancel',key:l.key}))).join(''):p_('You have none posted.','dim'));
+  h+=h3('Black market')+p_('Costs 150 money. 15% of the time the dealer disappears with it.','dim')+row(...['food','oil','metal'].map(r=>btn(`60 ${r}`,{k:'market',res:r})));
+  return h;
+}
 function chatTab(){
   const others=Object.values(S.P).filter(p=>p.id!==uid&&p.joined!==null);
   return p_('Private messages are only hidden on screen. Someone technical could read them.','dim')+
@@ -110,8 +120,8 @@ function armyTab(){
    h3('Tactics against stances')+list(['Flanking beats Dig in','Blitz beats Mobile reserve','Frontal push beats Counterattack','Dig in stops Frontal push','Mobile reserve stops Flanking','Counterattack stops Blitz']);
 }
 
-const GUIDE=[['Reading the map','Colored land is a player\'s empire. Burning orange borders are war fronts. A waving flag marks a capital. Marching columns, fleets and planes are armies on the way, and dashed lines show where they are headed. Cloudy dark areas are fog of war: you only see your own countries, your allies, your neighbors and whatever your spies mapped. Snow-capped peaks are mountain ranges. Drag to move, pinch or scroll to zoom in until you see each troop.'],['Your nation','You get a random country. Rich, crowded and oil countries start with different armies and income. Poor ones get special forces, extra money and a tougher capital.'],['Strategy','Match your troops to what the enemy has: each type gets up to double strength against its targets. Pick a tactic that beats their stance, and use spies to see it. Hit one country from two sides within an hour for a pincer. Huge armies lose power on narrow ground.'],['Autopilot','While you are away, border guards grow militia where you touch enemies, neighbors rush reinforcements to a country under attack, your defense stance counters their tactic, buildings repair, and you can turn on auto recruit and auto research. Switch each one in the Nation tab.'],['Money','Resources arrive every hour on their own, and a lot of them. Armies cost upkeep, big empires earn less per country and new conquests earn nothing for 12 hours.'],['Battles','Terrain, weather, season, forts, trenches, morale, veterancy, generals, war exhaustion and supply all change the result. Attacks from a country cut off from your capital lose 25%.'],['Attack types','Sieges wear down walls first. Amphibious landings are weak without navy. Paratroopers reach two countries away. Blockades stop income until a navy breaks them. Fake movements look real to others.'],['Keeping control','Unhappy countries revolt. Democracies vote every 3 days and unhappy dictators face coups.'],['Treaties','Attacking without declaring war counts as a betrayal. Vassals pay a fifth of their income.'],['World','Pandemics, disasters, world events and four seasons affect everyone. A season lasts 90 days.']];
-const TABS={Country:countryTab,Army:armyTab,Nation:nationTab,Diplomacy:diploTab,War:warTab,Chat:chatTab,Records:recordsTab,Guide:()=>GUIDE.map(g=>h3(g[0])+p_(g[1])).join('')};
+const GUIDE=[['Reading the map','Colored land is a player\'s empire. Burning orange borders are war fronts. A waving flag marks a capital. Marching columns, fleets and planes are armies on the way, and dashed lines show where they are headed. Cloudy dark areas are fog of war: you only see your own countries, your allies, your neighbors and whatever your spies mapped. Snow-capped peaks are mountain ranges. Drag to move, pinch or scroll to zoom in until you see each troop.'],['Your nation','You get a random country. Rich, crowded and oil countries start with different armies and income. Poor ones get special forces, extra money and a tougher capital.'],['Strategy','Match your troops to what the enemy has: each type gets up to double strength against its targets. Pick a tactic that beats their stance, and use spies to see it. Hit one country from two sides within an hour for a pincer. Huge armies lose power on narrow ground.'],['Autopilot','While you are away, border guards grow militia where you touch enemies, neighbors rush reinforcements to a country under attack, your defense stance counters their tactic, buildings repair, and you can turn on auto recruit and auto research. Switch each one in the Nation tab.'],['Market','The Market tab lets you post a trade, like 100 oil for 100 food. Your offer is held until another player accepts it or you cancel. The black market is there too.'],['Money','Resources arrive every hour on their own, and a lot of them. Armies cost upkeep, big empires earn less per country and new conquests earn nothing for 12 hours.'],['Battles','Terrain, weather, season, forts, trenches, morale, veterancy, generals, war exhaustion and supply all change the result. Attacks from a country cut off from your capital lose 25%.'],['Attack types','Sieges wear down walls first. Amphibious landings are weak without navy. Paratroopers reach two countries away. Blockades stop income until a navy breaks them. Fake movements look real to others.'],['Keeping control','Unhappy countries revolt. Democracies vote every 3 days and unhappy dictators face coups.'],['Treaties','Attacking without declaring war counts as a betrayal. Vassals pay a fifth of their income.'],['World','Pandemics, disasters, world events and four seasons affect everyone. A season lasts 90 days.']];
+const TABS={Country:countryTab,Army:armyTab,Nation:nationTab,Diplomacy:diploTab,Market:marketTab,War:warTab,Chat:chatTab,Records:recordsTab,Guide:()=>GUIDE.map(g=>h3(g[0])+p_(g[1])).join('')};
 
 let shown='';
 function have(){const s=$('from');if(s)document.querySelectorAll('[data-have]').forEach(e=>e.textContent=S.c[+s.value].u[e.dataset.have]||0)}
@@ -187,6 +197,7 @@ const ACT={
   missile:()=>order({k:'strike',w:'missile',from:+$('silo').value,to:sel}),
   nuke:b=>{if(armed!=='nuke'){armed='nuke';b.textContent='Tap again to launch';return}armed='';order({k:'strike',w:'nuke',from:+$('silo').value,to:sel})},
   give:b=>order({k:'give',who:b.dataset.who,res:$('res_'+b.dataset.who).value,amt:+$('give_'+b.dataset.who).value}),
+  listit:()=>order({k:'list',give:$('mg_res').value,gamt:+$('mg_amt').value,want:$('mw_res').value,wamt:+$('mw_amt').value}),
   chat:()=>{const t=$('msg').value.trim();if(!t)return;$('msg').value='';order({k:'chat',text:t,who:$('to').value||null})},
   report:b=>{order({k:'report',who:b.dataset.who,text:'Reported from war records'});$('note').textContent='Report sent to the owner.'},
   ban:b=>{const id=b.dataset.who;admin('set_ban',{target:id,is_banned:!world.banned.includes(id)})},
@@ -197,7 +208,7 @@ const ACT={
 $('panel').onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;b.blur();
   if(b.dataset.o){order(JSON.parse(b.dataset.o))}else if(b.dataset.go){sel=+b.dataset.go;tab='Country';render(true);Gfx.fly(sel)}else if(b.dataset.look){const[x,y]=b.dataset.look.split(',').map(Number);Gfx.look(x,y)}else if(b.dataset.watch){const e=S.fx.find(e=>e.k==='battle'&&e.key===b.dataset.watch);if(e)Gfx.watch(e)}else if(b.dataset.a)ACT[b.dataset.a](b)};
 $('panel').onkeydown=e=>{if(e.key==='Enter'&&e.target.id==='msg')ACT.chat()};
-Object.keys(TABS).forEach(t=>{const b=document.createElement('button');b.innerHTML=`<svg viewBox="0 0 24 24"><path d="${({'Country': 'M5 2v20h2v-7h11l-2-4 2-4H7V2z', 'Army': 'M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z', 'Nation': 'M12 3 2 9h20zM4 11v8H2v2h20v-2h-2v-8h-2v8h-3v-8h-2v8h-2v-8H9v8H6v-8z', 'Diplomacy': 'M3 12a5 5 0 0110 0 5 5 0 01-10 0zm8 0a5 5 0 0110 0 5 5 0 01-10 0z', 'War': 'M3 3l8 8-2 2-3-1-3 3 3 3 3-3-1-3 2-2 1 1 8-8v-3h-3l-5 5-5-5z', 'Chat': 'M4 4h16v12H9l-5 4z', 'Records': 'M7 3h10v3h3v3a4 4 0 01-4 4 5 5 0 01-3 2v2h3v2H8v-2h3v-2a5 5 0 01-3-2 4 4 0 01-4-4V6h3z', 'Guide': 'M5 3h13v17H7a2 2 0 00-2 2zm3 3v2h7V6z'})[t]||''}"/></svg><span>${t}</span>`;b.onclick=()=>{tab=t;render(true)};$('tabs').append(b)});
+Object.keys(TABS).forEach(t=>{const b=document.createElement('button');b.innerHTML=`<svg viewBox="0 0 24 24"><path d="${({'Country': 'M5 2v20h2v-7h11l-2-4 2-4H7V2z', 'Army': 'M12 1 3 5v6c0 6 4 10 9 12 5-2 9-6 9-12V5z', 'Nation': 'M12 3 2 9h20zM4 11v8H2v2h20v-2h-2v-8h-2v8h-3v-8h-2v8h-2v-8H9v8H6v-8z', 'Diplomacy': 'M3 12a5 5 0 0110 0 5 5 0 01-10 0zm8 0a5 5 0 0110 0 5 5 0 01-10 0z', 'War': 'M3 3l8 8-2 2-3-1-3 3 3 3 3-3-1-3 2-2 1 1 8-8v-3h-3l-5 5-5-5z', 'Market': 'M3 4h18l-2 6H5zM5 12h14v8H5zm3 2v4h3v-4z', 'Chat': 'M4 4h16v12H9l-5 4z', 'Records': 'M7 3h10v3h3v3a4 4 0 01-4 4 5 5 0 01-3 2v2h3v2H8v-2h3v-2a5 5 0 01-3-2 4 4 0 01-4-4V6h3z', 'Guide': 'M5 3h13v17H7a2 2 0 00-2 2zm3 3v2h7V6z'})[t]||''}"/></svg><span>${t}</span>`;b.onclick=()=>{tab=t;render(true)};$('tabs').append(b)});
 $('join').onclick=()=>order({k:'join'});
 $('panel').onchange=e=>{if(e.target.id==='from')have()};
 

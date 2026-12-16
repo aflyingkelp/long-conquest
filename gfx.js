@@ -177,6 +177,7 @@ function paintStatic(){
   c.globalCompositeOperation='destination-out';c.fillStyle='rgba(0,0,0,.92)';c.fill(lakePath);c.globalCompositeOperation='source-over';
   c.strokeStyle='rgba(176,222,245,.55)';c.lineWidth=px(.7);c.stroke(lakePath);
   c.strokeStyle='rgba(95,190,235,.75)';c.lineWidth=px(clamp(z*.28,.5,2.6));c.stroke(riverPath);
+  if(opts.night&&grid){c.globalCompositeOperation='source-atop';c.drawImage(nightShade,0,0,WW,WH);if(lvl>=1){c.globalAlpha=.8;c.drawImage(lights,0,0,WW,WH);c.globalAlpha=1}c.globalCompositeOperation='source-over'}
   const S=st&&st.S,quiz=st&&st.quiz;
   /* empires */
   if(S&&!quiz){
@@ -193,6 +194,7 @@ function paintStatic(){
     c.strokeStyle=edge?'rgba(255,255,255,.85)':'rgba(255,248,225,.45)';c.lineWidth=px(edge?1.1:.55);if(!edge)c.setLineDash([px(4),px(2.5)]);c.stroke(b.p);c.setLineDash([])}
   c.save();c.strokeStyle='rgba(190,225,255,.1)';c.lineWidth=px(.6);c.globalCompositeOperation='destination-over';c.stroke(gratPath);c.restore();
   c.strokeStyle='rgba(140,205,255,.55)';c.lineWidth=px(1.4);c.stroke(spherePath);
+  if(opts.night&&grid){c.globalCompositeOperation='destination-over';c.drawImage(nightShade,0,0,WW,WH);c.globalCompositeOperation='source-over'}
   /* text and mountains are laid out in screen pixels */
   c.setTransform(dpr,0,0,dpr,0,0);const sx=x=>(x-cam.x)*z+cw/dpr/2,sy=y=>(y-cam.y)*z+ch/dpr/2,onScreen=(x,y,m=60)=>x>-m&&y>-m&&x<cw/dpr+m&&y<ch/dpr+m;
   drawRanges(c,sx,sy,onScreen,z);
@@ -389,7 +391,7 @@ function paintNight(){
     a.data[j+3]=n*255;b.data[j]=6+dusk*150;b.data[j+1]=12+dusk*55;b.data[j+2]=40+dusk*20;b.data[j+3]=n*58+dusk*18});
   m.putImageData(a,0,0);s.putImageData(b,0,0);
   const l=lights.getContext('2d');l.globalCompositeOperation='source-over';l.clearRect(0,0,1000,560);if(night.ready){l.drawImage(night,0,0,1000,560);l.globalCompositeOperation='destination-in';l.drawImage(nightMask,0,0,1000,560)}}
-function drawNight(now){if(!opts.night)return;if(now-lastNight>(st&&st.world.speed>1?900:20000)||!grid){paintNight();if(night.ready)lastNight=now}
+function drawNight(now){if(!opts.night)return;if(now-lastNight>(st&&st.world.speed>1?900:20000)||!grid){paintNight();if(night.ready)lastNight=now;dirty=true}return;
   const[x,y]=toScreen(0,0),w=1000*cam.z,h=560*cam.z;fx.drawImage(nightShade,x,y,w,h);if(lvl>=1){fx.globalCompositeOperation='lighter';fx.globalAlpha=.85;fx.drawImage(lights,x,y,w,h);fx.globalAlpha=1;fx.globalCompositeOperation='source-over'}}
 
 /* ---------- ambient life ---------- */

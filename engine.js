@@ -100,7 +100,7 @@ function shrink(u,L,dep,seed){const tot=worth(u);if(!tot||L<=0)return{...u};let 
 function sim(world,players,now,MAP){
   const gh=t=>(t-world.start)/H*world.speed,end=Math.min(gh(now),SEASON),ROUND=Math.max(.1,20*world.speed/3600),ROUNDS=6;
   const c=MAP.map((m,i)=>({o:null,u:{inf:20+12*stats(m.n)[1]+hash('n'+i)%25,aa:stats(m.n)[0],tank:2*Math.max(0,stats(m.n)[0]-2),art:stats(m.n)[1]},st:['dig','reserve','counter'][hash('st'+i)%3],occupied:0,hit:null,fac:0,infra:0,fort:0,trench:0,happy:70,pop:5+hash('p'+i)%20,vet:0,fallout:0,sick:0,ambush:0,block:null,ter:terrain(m.n),blds:[],dep:{}}));
-  const P={},moves=[],battles=[],news=[],chat=[],reports=[],treaty={},offers=[],wars={},council=[],events=[],fx=[];
+  const P={},moves=[],battles=[],listings=[],news=[],chat=[],reports=[],treaty={},offers=[],wars={},council=[],events=[],fx=[];
   const banned=new Set(world.banned||[]);
   let nukeBan=false,ceasefire=0;const worldSanction={};
   const say=(t,s,to)=>news.push({t,s,to});
@@ -333,6 +333,13 @@ function sim(world,players,now,MAP){
     case'general':if(GEN[o.what]&&p.gens.length<3&&p.money>=250){p.money-=250;p.gens.push({id:o.n,name:'Gen. '+GNAMES[hash(o.id+o.n)%GNAMES.length],trait:o.what,xp:0,lvl:0})}break;
     case'loan':if(p.debt<1500){p.debt+=550;p.money+=500}break;
     case'repay':{const n=Math.min(p.debt,p.money);p.debt-=n;p.money-=n;break}
+    case'list':{const R=['money','food','oil','metal'],ga=Math.floor(+o.gamt),wa=Math.floor(+o.wamt);
+      if(!R.includes(o.give)||!R.includes(o.want)||o.give===o.want||!(ga>=1)||!(wa>=1)||ga>1e9||wa>1e9||p[o.give]<ga||listings.filter(l=>l.id===o.id).length>=8)break;
+      p[o.give]-=ga;listings.push({key:o.id+':'+o.n,id:o.id,give:o.give,gamt:ga,want:o.want,wamt:wa,h});break}
+    case'cancel':{const i=listings.findIndex(l=>l.key===o.key&&l.id===o.id);if(i<0)break;const l=listings.splice(i,1)[0];p[l.give]+=l.gamt;break}
+    case'accept':{const i=listings.findIndex(l=>l.key===o.key);if(i<0)break;const l=listings[i];if(l.id===o.id||p[l.want]<l.wamt)break;
+      listings.splice(i,1);p[l.want]-=l.wamt;p[l.give]+=l.gamt;const s=P[l.id];if(s)s[l.want]+=l.wamt;
+      say(h,`${p.name} traded ${l.gamt} ${l.give} for ${l.wamt} ${l.want} with ${s?s.name:'someone'}`,o.id);if(s)say(h,`${p.name} accepted your offer: you got ${l.wamt} ${l.want}`,l.id);break}
     case'market':{if(!['food','oil','metal'].includes(o.res)||p.money<150)break;p.money-=150;p.market++;
       if(rnd('bm',o.id,o.n)<.15)say(h,'The black market dealer took your money and vanished',o.id);else{p[o.res]+=60;say(h,`Black market delivered 60 ${o.res}`,o.id)}break}
     case'pows':{const n=p.pows[o.who]||0;if(!n||!q)break;delete p.pows[o.who];
@@ -375,7 +382,7 @@ function sim(world,players,now,MAP){
     if(p.pol.wareconomy){metal*=1.4;money*=.8}if(p.pol.welfare)money-=lands.length*2;
     let sanctions=0;for(const[k,t]of tr){const other=k.split('+').find(v=>v!==id);if(t.trade&&alive(other))money+=p.pol.freetrade?12:8;if(t['sanction:'+other])sanctions++}
     if(worldSanction[id]>h)sanctions+=2;money*=Math.max(.4,1-.1*sanctions);
-    money*=8;metal*=10;oil*=8;food*=3;
+    money*=80;metal*=100;oil*=80;food*=30;
     const vassal=tr.find(([k,t])=>t.vassal&&t.vassal!==id),lord=vassal?vassal[1].vassal:null,tax=lord?money*.2:0;
     const upkeep=army*.004;money-=tax+upkeep;food-=mouths*.02*(p.pol.rationing?.5:1);
     return{money,food,oil,metal,upkeep,lord,tax};
@@ -448,6 +455,6 @@ function sim(world,players,now,MAP){
   run(end);
   for(const v of council)if(!v.done&&end-v.t>=12){v.done=true;pass(v,end)}
   Object.keys(P).filter(id=>P[id].joined!==null).sort((a,b)=>P[a].joined-P[b].joined||(a<b?-1:1)).forEach((id,i)=>{P[id].color=COLORS[i]||`hsl(${Math.round(i*137.5)%360} 75% 60%)`;const lands=owned(id);P[id].inc=lands.length?income(id,lands,end):null});
-  return{c,P,fx,moves,battles,round:ROUND,rounds:ROUNDS,news,chat,reports,treaty,offers,wars,council,complaints:events,h:end,over:gh(now)>=SEASON,nukeBan,ceasefire,friends,has,pair};
+  return{c,P,fx,moves,battles,listings,round:ROUND,rounds:ROUNDS,news,chat,reports,treaty,offers,wars,council,complaints:events,h:end,over:gh(now)>=SEASON,nukeBan,ceasefire,friends,has,pair};
 }
 if(typeof module!=='undefined')module.exports={AUTO,coverOf,tileAt,TMULT,baseMap,approachDir,exposure,defMult,BLD,BW,BH,LINE,LINEW,sim,stats,underdog,worth,TACTIC,STANCE,COLORS,U,MOBILE,H,TECH,GOV,POL,GEN,ACH,weatherAt,seasonAt,SEASON};
