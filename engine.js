@@ -2,7 +2,7 @@
 const H=36e5,SEASON=2160;
 const COLORS=['#e6194b','#3cb44b','#ffe119','#4363d8','#f58231','#911eb4','#42d4f4','#f032e6','#bfef45','#fabed4','#469990','#dcbeff','#9a6324','#fffac8','#800000','#aaffc3'];
 const TAC=typeof module!=='undefined'?require('./tactics.js'):Tactics;
-const COSTX=30;
+const RULES=2,COSTX=30;
 const U={ /* attack, defense, money, metal, oil per move; beats = bonus against */
   inf:{n:'Infantry',a:1,d:1.6,m:10,me:0,o:0,beats:['sf'],role:'Cheap defenders. Only infantry, tanks and special forces can capture land. +30% defending mountains and jungle.'},
   tank:{n:'Tanks',a:9,d:6,m:40,me:10,o:.3,beats:['inf','art'],role:'Breakthrough. +30% on plains and desert, weak in mountains and jungle.'},
@@ -100,12 +100,15 @@ function knock(x,i,type,n,seed,MAP){for(let k=0;k<n;k++){const list=x.blds.filte
 function shrink(u,L,dep,seed){const tot=worth(u);if(!tot||L<=0)return{...u};let W=0;for(const k in u)W+=value(k,u[k])*LINEW[(dep&&dep[k])??LINE[k]??1];W/=tot;
   const r={};for(const k in u){const w=LINEW[(dep&&dep[k])??LINE[k]??1],f=Math.min(.95,L*w/(W||1)),v=u[k]*(1-f),n=Math.floor(v)+(rnd(seed,k)<v%1?1:0);if(n>0)r[k]=n}return r}
 
-function sim(world,players,now,MAP){
+function sim(world,players,now,MAP,ck){
   const gh=t=>(t-world.start)/H*world.speed,end=Math.min(gh(now),SEASON),ROUND=2*world.speed/3600,ROUNDS=6,TSTEPS=4;
   const c=MAP.map((m,i)=>({o:null,u:{inf:20+12*stats(m.n)[1]+hash('n'+i)%25,aa:stats(m.n)[0],tank:2*Math.max(0,stats(m.n)[0]-2),art:stats(m.n)[1]},st:['dig','reserve','counter'][hash('st'+i)%3],occupied:0,hit:null,fac:0,infra:0,fort:0,trench:0,happy:70,pop:5+hash('p'+i)%20,vet:0,fallout:0,sick:0,ambush:0,block:null,ter:terrain(m.n),blds:[],dep:{}}));
   const P={},moves=[],battles=[],listings=[],news=[],chat=[],reports=[],treaty={},offers=[],wars={},council=[],events=[],fx=[];
   const banned=new Set(world.banned||[]);
   let nukeBan=false,ceasefire=0;const worldSanction={};
+  if(ck&&ck.c&&ck.c.length===c.length){c.splice(0,c.length,...ck.c);Object.assign(P,ck.P);moves.push(...ck.moves);battles.push(...ck.battles);listings.push(...ck.listings);news.push(...ck.news);chat.push(...ck.chat);reports.push(...ck.reports);Object.assign(treaty,ck.treaty);offers.push(...ck.offers);Object.assign(wars,ck.wars);council.push(...ck.council);events.push(...ck.events);fx.push(...ck.fx);nukeBan=ck.nukeBan;ceasefire=ck.ceasefire;Object.assign(worldSanction,ck.worldSanction);
+    for(const b of battles)if(b.tb){b.tb.vis={a:new Set(),d:new Set()};b.tb.visT=-9}}
+  else ck=null;
   const say=(t,s,to)=>news.push({t,s,to});
   const has=(a,b,k)=>!!treaty[pair(a,b)]?.[k];
   const friends=(a,b)=>a===b||has(a,b,'ally')||has(a,b,'vassal');
@@ -115,7 +118,7 @@ function sim(world,players,now,MAP){
 
   const orders=[];
   Object.keys(players).sort().forEach(id=>{const p=players[id];if(banned.has(id)||p.season!==world.start||!Array.isArray(p.orders))return;
-    P[id]={id,name:String(p.name||'Unnamed').slice(0,18),joined:null,money:0,food:300,oil:0,metal:0,inc:null,tech:{},gov:'democracy',pol:{},auto:{guard:1,stance:1,reinforce:1,repair:1,ambush:1,recruit:0,tech:0},morale:70,weary:0,gens:[],pows:{},debt:0,capital:null,
+    if(P[id]){P[id].name=String(p.name||P[id].name).slice(0,18)}else P[id]={id,name:String(p.name||'Unnamed').slice(0,18),joined:null,money:0,food:300,oil:0,metal:0,inc:null,tech:{},gov:'democracy',pol:{},auto:{guard:1,stance:1,reinforce:1,repair:1,ambush:1,recruit:0,tech:0},morale:70,weary:0,gens:[],pows:{},debt:0,capital:null,
       wins:0,losses:0,holds:0,kills:0,betrayals:0,nukes:0,peak:0,intel:{},decoded:{},spyAt:-9,propAt:-9,govAt:-99,market:0};
     p.orders.forEach((o,n)=>{if(o&&typeof o.t==='number'&&o.t>=world.start&&o.t<=now+12e4)orders.push({...o,id,n,h:gh(Math.min(o.t,now))})})});
   orders.sort((a,b)=>a.h-b.h||(a.id<b.id?-1:a.id>b.id?1:a.n-b.n));
@@ -197,6 +200,7 @@ function sim(world,players,now,MAP){
     const tb=b.tb;for(let s=0;s<TSTEPS&&!tb.over;s++)TAC.step(tb,.5);
     const ca=TAC.counts(tb,'a'),cd=TAC.counts(tb,'d');
     for(const k of TAC.KINDS){if(b.atk[k]||ca[k])b.atk[k]=ca[k]||0;if(x.u[k]||cd[k])x.u[k]=cd[k]||0}
+    for(const bl of tb.map.blds){const o=x.blds.find(v=>v.x===bl.x&&v.y===bl.y&&v.b===bl.b);if(o)o.hp=Math.min(o.hp,bl.hp)}
     b.prev=prev;
     if(tb.over)finish(b,tb.over.won,h);
   }
@@ -442,15 +446,17 @@ function sim(world,players,now,MAP){
       if(h%4===0&&x.fort)knock(x,m.to,'fort',1,'sg'+h,MAP);if(h%3===0&&x.trench)knock(x,m.to,'trench',1,'st'+h,MAP);x.u.inf=Math.floor((x.u.inf||0)*(1-.01-.002*Math.min(10,m.u.art||0)))}
   }
 
-  let oi=0,h=0;
+  let oi=0,h=0;if(ck){while(oi<orders.length&&orders[oi].h<=ck.h)oi++}
   const run=limit=>{for(;;){moves.sort((a,b)=>a.eta-b.eta||(a.key<b.key?-1:1));battles.sort((a,b)=>a.next-b.next||(a.key<b.key?-1:1));
     const m=moves[0],o=orders[oi],b=battles[0],mt=m?m.eta:Infinity,ot=o?o.h:Infinity,bt=b?b.next:Infinity;
     if(Math.min(mt,ot,bt)>limit)return;
     if(bt<=mt&&bt<=ot)round(b);else if(mt<=ot){moves.shift();arrive(m,m.eta)}else{oi++;apply(o)}}};
-  for(h=1;h<=end;h++){run(h);tick(h)}
+  for(h=ck?ck.h+1:1;h<=end;h++){run(h);tick(h)}
   run(end);
   for(const v of council)if(!v.done&&end-v.t>=12){v.done=true;pass(v,end)}
   Object.keys(P).filter(id=>P[id].joined!==null).sort((a,b)=>P[a].joined-P[b].joined||(a<b?-1:1)).forEach((id,i)=>{P[id].color=COLORS[i]||`hsl(${Math.round(i*137.5)%360} 75% 60%)`;const lands=owned(id);P[id].inc=lands.length?income(id,lands,end):null});
-  return{c,P,fx,moves,battles,listings,round:ROUND,rounds:ROUNDS,news,chat,reports,treaty,offers,wars,council,complaints:events,h:end,over:gh(now)>=SEASON,nukeBan,ceasefire,friends,has,pair};
+  const snapshot=()=>{const keep=(a,n)=>a.slice(-n),bt=battles.map(b=>({...b,tb:b.tb&&{...b.tb,vis:undefined,fields:undefined}}));
+    return JSON.parse(JSON.stringify({h:Math.floor(end),rules:RULES,c,P,moves,battles:bt,listings,news:keep(news,300),chat:keep(chat,300),reports:keep(reports,200),treaty,offers,wars,council,events:keep(events,200),fx:fx.filter(f=>f.t>end-48),nukeBan,ceasefire,worldSanction}))};
+  return{snapshot,c,P,fx,moves,battles,listings,round:ROUND,rounds:ROUNDS,news,chat,reports,treaty,offers,wars,council,complaints:events,h:end,over:gh(now)>=SEASON,nukeBan,ceasefire,friends,has,pair};
 }
 if(typeof module!=='undefined')module.exports={COSTX,AUTO,coverOf,tileAt,TMULT,baseMap,approachDir,exposure,defMult,BLD,BW,BH,LINE,LINEW,sim,stats,underdog,worth,TACTIC,STANCE,COLORS,U,MOBILE,H,TECH,GOV,POL,GEN,ACH,weatherAt,seasonAt,SEASON};

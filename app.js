@@ -159,7 +159,7 @@ const trow=(...c)=>`<div class="trow">${c.join('')}</div>`;
 function render(force){
   if(!ready)return;
   const now=clock(),key=ver+':'+f(now/(world.speed>1?1000:5000));
-  if(key!==cache){S=sim(world,players,now,MAP);cache=key}
+  if(key!==cache){S=sim(world,players,now,MAP,ckp&&ckp.c?ckp:null);cache=key;maybeCheckpoint(now)}
   const me=S.P[uid],own=mine();
   draw();announce();
   if(!flown&&own.length){flown=true;Gfx.fly(me.capital??own[0])}
@@ -235,6 +235,7 @@ function refresh(){return loading||(loading=(async()=>{try{
   if(w.season!==world.start)rows=new Map;
   world={start:w.season,speed:w.speed,banned:[],hall:w.hall||[]};owner=w.owner===uid;
   profiles={};ps.forEach(p=>profiles[p.user_id]=p);
+  if(!ckp||ckp.season!==w.season||Date.now()-ckpAt>60000){try{const{data:cr}=await sb.from('checkpoints').select('h,state').eq('season',w.season).order('h',{ascending:false}).limit(1);ckpAt=Date.now();ckp=cr&&cr[0]?{season:w.season,...cr[0].state,h:cr[0].h}:{season:w.season}}catch(e){ckp={season:w.season}}}
   (await all('orders',w.season)).forEach(r=>rows.set(r.id,r));
   retryN=0;rebuild();ready=!!profiles[uid];canWrite=ready&&!profiles[uid].banned;
   $('namebox').hidden=ready;$('note').textContent=!ready?'Pick a name for your nation.':canWrite?'':'This account is banned from playing.';render()
@@ -245,6 +246,12 @@ async function enter(session){
   if(!session){ready=false;preview();$('note').textContent='Sign in or create an account to play.';return}
   uid=session.user.id;await refresh();
 }
+let ckp=null,ckpAt=0,ckpBusy=false;
+async function maybeCheckpoint(now){if(!owner||ckpBusy||!sb||!window.supabase)return;
+  const target=Math.floor((Math.max(0,now-5*60000)-world.start)/H*world.speed);if(target<2||(ckp&&ckp.c&&ckp.h>=target-1))return;
+  ckpBusy=true;try{const T=world.start+target/world.speed*H,s=sim(world,players,T,MAP,ckp&&ckp.c?ckp:null),st=s.snapshot();
+    const{error}=await sb.from('checkpoints').upsert({season:world.start,h:st.h,state:st});if(!error){ckp={season:world.start,...st};ckpAt=Date.now();
+      const{data:old}=await sb.from('checkpoints').select('h').eq('season',world.start).order('h',{ascending:false}).range(3,200);if(old&&old.length)await sb.from('checkpoints').delete().eq('season',world.start).lte('h',old[0].h)}}catch(e){}ckpBusy=false}
 let presCh=null,here={};
 function goOnline(){if(presCh||!sb||!window.supabase)return;try{
   presCh=sb.channel('lc-online',{config:{presence:{key:uid}}});
