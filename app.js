@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-let uid='you',canWrite=true,owner=false,world={start:Date.now(),speed:12,banned:[],hall:[]},players={},ready=false,S=null,ver=0,cache='',sel=null,tab='Country',queue=Promise.resolve();
+let ownerOK=false,uid='you',canWrite=true,owner=false,world={start:Date.now(),speed:12,banned:[],hall:[]},players={},ready=false,S=null,ver=0,cache='',sel=null,tab='Country',queue=Promise.resolve();
 
 const f=n=>Math.floor(n),dur=hours=>{const s=Math.max(0,hours*3600/world.speed);return s<60?Math.ceil(s)+'s':s<3600?Math.ceil(s/60)+'m':s<172800?f(s/3600)+'h '+f(s%3600/60)+'m':f(s/86400)+' days'};
 const btn=(label,o,extra='')=>`<button data-o="${esc(JSON.stringify(o))}" ${extra}>${esc(label)}</button>`;
@@ -106,7 +106,8 @@ function recordsTab(){
   let h=(S.over?p_(`<b>Season over. Winner: ${ps[0]?who(ps[0].p.id):'nobody'}</b>`):p_(`Season ends in ${dur(SEASON-S.h)}.`))+h3('Powers and war records');
   h+=list(ps.map(({p,k})=>`${who(p.id)}${p.id===uid?' (you)':''}: ${k} countries, ${p.wins} wins, ${p.losses} losses, ${p.kills} kills, ${p.betrayals} betrayals<br><span class="dim">${ACH.filter(a=>a[2](p)).map(a=>a[0]).join(', ')||'No achievements yet'}</span> ${p.id!==uid?`<button data-a="report" data-who="${esc(p.id)}">Report</button>`:''}`));
   h+=h3('Achievements')+list(ACH.map(a=>`<b>${a[0]}</b>: ${a[1]}`))+h3('Past season winners')+list((world.hall||[]).map(esc));
-  if(owner){h+=h3('Owner controls')+row('<select id="speed" aria-label="Game speed"><option value="12" selected>Fast: a battle takes about 10 minutes</option><option value="1">Slow: a battle takes 2 hours</option><option value="60">Test: a battle takes 2 minutes</option></select>','<button data-a="reset">Start a new season</button>');
+  if(owner&&!ownerOK)h+=h3('Owner controls')+row('<input id="opw" type="password" placeholder="Password" aria-label="Owner password">','<button data-a="unlock">Unlock</button>');
+  if(owner&&ownerOK){h+=h3('Owner controls')+row('<select id="speed" aria-label="Game speed"><option value="12" selected>Fast: a battle takes about 10 minutes</option><option value="1">Slow: a battle takes 2 hours</option></select>','<button data-a="reset">Start a new season</button>');
     h+=list(S.complaints.map(c=>`${who(c.by)} reported ${who(c.who)}: ${esc(c.why)}`))+list(Object.entries(players).map(([id,p])=>`${esc(p.name||'?')} <button data-a="ban" data-who="${esc(id)}">${world.banned.includes(id)?'Unban':'Ban'}</button>`))}
   return h;
 }
@@ -198,6 +199,7 @@ const ACT={
   nuke:b=>{if(armed!=='nuke'){armed='nuke';b.textContent='Tap again to launch';return}armed='';order({k:'strike',w:'nuke',from:+$('silo').value,to:sel})},
   give:b=>order({k:'give',who:b.dataset.who,res:$('res_'+b.dataset.who).value,amt:+$('give_'+b.dataset.who).value}),
   listit:()=>order({k:'list',give:$('mg_res').value,gamt:+$('mg_amt').value,want:$('mw_res').value,wamt:+$('mw_amt').value}),
+  unlock:async()=>{const v=$('opw').value,b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)),x=[...new Uint8Array(b)].map(n=>n.toString(16).padStart(2,'0')).join('');if(x==='a0b3e1024dc983f1a54d696cda03b69e0bc984baf26310bdd151a783d3cf74ce'){ownerOK=true;render(true)}else{$('note').textContent='Wrong password.'}},
   chat:()=>{const t=$('msg').value.trim();if(!t)return;$('msg').value='';order({k:'chat',text:t,who:$('to').value||null})},
   report:b=>{order({k:'report',who:b.dataset.who,text:'Reported from war records'});$('note').textContent='Report sent to the owner.'},
   ban:b=>{const id=b.dataset.who;admin('set_ban',{target:id,is_banned:!world.banned.includes(id)})},
