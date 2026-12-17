@@ -66,6 +66,7 @@ const SQC={A:'#ffd23f',B:'#4ad8ff',C:'#ff6bd6'};
 function mySide(){const S=S_();if(!sess||sess.done)return null;const x=S.c[idx];if(sess.b&&sess.b.id===uid_())return'a';if(x.o===uid_())return'd';return null}
 const mine=()=>{const s=mySide();return s?ents.filter(e=>e.side===s&&!e.dying&&!e.gone):[]};
 function squadAct(a,v){const m=mine();
+  if(sess.b&&sess.b.tb){tacAct(a,v,m);return}
   if(a==='all')sel=new Set(m);
   else if(a==='clear')sel=new Set();
   else if(a==='kind')sel=new Set(m.filter(e=>e.kind===v));
@@ -76,8 +77,21 @@ function squadAct(a,v){const m=mine();
   else if(a==='free'){for(const e of sel){delete e.pin;delete e.sq}relayoutNow()}
   else if(a==='reset'){for(const e of m){delete e.pin;delete e.sq}sel=new Set();relayoutNow()}
   sqv++}
+const tk=()=>sess.b&&sess.b.key;
+function tacAct(a,v,m){const ids=[...sel].map(e=>e.tid);
+  if(a==='all')sel=new Set(m);else if(a==='clear')sel=new Set();else if(a==='kind')sel=new Set(m.filter(e=>e.kind===v));
+  else if(a==='frac'){const arr=[...sel];const n=Math.max(1,Math.round(arr.length*+v));arr.sort((p,q)=>p.ph-q.ph);sel=new Set(arr.slice(0,n))}
+  else if(a==='pick')sel=new Set(m.filter(e=>e.sq===v));
+  else if(a==='assign'&&ids.length){C.order({k:'tsq',key:tk(),ids,sq2:v})}
+  else if(a==='stance'&&ids.length){C.order({k:'tsq',key:tk(),ids,stance:v})}
+  else if(a==='stop'&&ids.length){C.order({k:'tsq',key:tk(),ids,clear:true})}
+  sqv++}
+function tacClick(gp,m){let best=null,bd=.9;for(const e of m){const d=Math.hypot(e.x-gp[0],e.y-gp[1]);if(d<bd){bd=d;best=e}}
+  if(best){if(sel.has(best))sel.delete(best);else sel.add(best);sqv++;return true}
+  if(!sel.size)return false;const ids=[...sel].map(e=>e.tid);C.order({k:'tsq',key:tk(),ids,x:gp[0],y:gp[1]});banner={text:'MOVE ORDER',color:'#7dd3ff',at:performance.now()/1000,until:performance.now()/1000+.8};return true}
 function relayoutNow(){if(sess)sess.relayout=true;try{layout()}catch(x){}}
 function squadClick(gp){const m=mine();if(!m.length)return false;let best=null,bd=.9;
+  if(sess.b&&sess.b.tb)return tacClick(gp,m);
   for(const e of m){if(Number.isNaN(e.x))continue;const d=Math.hypot(e.x-gp[0],e.y-gp[1]);if(d<bd){bd=d;best=e}}
   if(best){if(sel.has(best))sel.delete(best);else sel.add(best);sqv++;return true}
   if(!sel.size)return false;
@@ -131,6 +145,7 @@ function startSession(){const S=S_(),b=S.battles.find(v=>v.to===idx);
   const x=S.c[idx];sess={b:b||null,live:!!b,done:false,fresh:true,mom:.5,dir:mainThreat(),relayout:true,round:b?b.log.length:0,res:null,
     ups:Math.max(1,Math.ceil(Math.max(sumU(x.u),b?sumU(b.atk0):0)/(b?36:30))),dep:b?(S.c[b.from].dep||{}):{},ddep:x.dep||{},started:hNow()};
   mode=b?'battle':'base';if(b){sess.key=b.key;sess.snap=b}
+  if(b&&b.tb){ents=[];sess.fresh=false;fit();sig='';return}
   syncEnts(b);ents.forEach(e=>{if(Number.isNaN(e.x)){e.x=e.home[0]||CX;e.y=e.home[1]||CY}});sess.fresh=false;
   if(b){for(const e of ents)if(e.side==='a'&&!e.air&&!e.sea){const d=sess.dir,p=[-d[1],d[0]];e.x+=d[0]*3;e.y+=d[1]*3}}
   fit();sig=''}
@@ -186,12 +201,13 @@ function drawBld(bl,t,ghost){const p=toScr(bl.x+.5,bl.y+.5),z=cam.z,hp=bl.hp??1,
   if(hp<.45){for(let k=0;k<4;k++){const m=(t*.8+k/4+bl.y*.3)%1;blob(FIRE,p[0]+(k-1.5)*7*z,p[1]-14*z-m*22*z,(4+m*6)*z,.9*(1-m));blob(SMOKE,p[0]+(k-1.5)*6*z,p[1]-26*z-m*40*z,(6+m*12)*z,.6*(1-m))}}
   g.globalAlpha=1;
   if(!ghost&&hp<.995)bar(p[0],p[1]-(bl.b==='fac'?54:bl.b==='fort'?46:28)*z,hp,30)}
-function drawEnt(e,t){if(Number.isNaN(e.x))return;const air=e.air,k=e.kind,color=colorOf(e.side),z=cam.z;let alt=air?44+Math.sin(t*1.5+e.ph)*4:0;
+function drawEnt(e,t){if(Number.isNaN(e.x)||e.hide)return;const air=e.air,k=e.kind,color=colorOf(e.side),z=cam.z;let alt=air?44+Math.sin(t*1.5+e.ph)*4:0;
   let[sx,sy]=toScr(e.x,e.y,alt);const size=({tank:34,art:34,navy:44,sub:36,bmb:40,jet:32,drone:28}[k]||26)*z*(1+(air?.1:0));
   let a=1;if(e.dying){a=1-e.dying/.6;if(a<=0)return}g.globalAlpha=a;
   const[gx,gy]=toScr(e.x,e.y);g.fillStyle='rgba(0,0,0,.3)';g.beginPath();g.ellipse(gx+(air?10*z:0),gy+size*.34+(air?8*z:0),size*.42,size*.14,0,0,TAU);g.fill();
   if(sel.has(e)||e.sq){g.save();g.lineWidth=2*z;g.strokeStyle=sel.has(e)?'#fff':SQC[e.sq]||'#fff';g.globalAlpha=a*(sel.has(e)?.95:.6);g.beginPath();g.ellipse(gx,gy+size*.34,size*.5,size*.19,0,0,TAU);g.stroke();if(e.sq){g.fillStyle=SQC[e.sq];g.globalAlpha=a;g.font=`bold ${Math.max(9,11*z)}px sans-serif`;g.textAlign='center';g.fillText(e.sq,gx,gy-size*.7)}g.restore()}
-  if(sess.b&&!e.dying){const bb=sess.b,r=e.side==='a'?(bb.atk[k]||0)/(bb.atk0[k]||1):(S_().c[idx].u[k]||0)/(bb.d0[k]||1);if(r<.995&&r>=0)bar(gx,gy-size*.8,Math.min(1,r),22)}
+  if(e.u&&!e.dying){g.save();g.font=`bold ${Math.max(9,10*z)}px sans-serif`;g.textAlign='center';g.fillStyle='#fff';g.strokeStyle='#000';g.lineWidth=3;g.strokeText(e.n,gx,gy+size*.62);g.fillText(e.n,gx,gy+size*.62);g.restore();if(e.hpr<.995)bar(gx,gy-size*.8,Math.max(0,e.hpr),26)}
+  else if(sess.b&&!e.dying){const bb=sess.b,r=e.side==='a'?(bb.atk[k]||0)/(bb.atk0[k]||1):(S_().c[idx].u[k]||0)/(bb.d0[k]||1);if(r<.995&&r>=0)bar(gx,gy-size*.8,Math.min(1,r),22)}
   let bob=0;if(k==='inf'||k==='sf'){const mv=Math.hypot(e.vx||0,e.vy||0);bob=Math.abs(Math.sin(t*(mv>.3?9:4)+e.ph))*size*(mv>.3?.14:.05)}else if(!air)bob=Math.sin(t*14+e.ph)*(e.vx||e.vy?.7:.2);
   let rot=0,flip=e.face;if(air){const o=e.orbit||0;rot=o+Math.PI/2;flip=1}
   g.save();g.translate(sx,sy-size*.42-bob);if(rot)g.rotate(rot);if(flip<0)g.scale(-1,1);if(e.dying){g.rotate(e.dying*3*(e.face))}g.drawImage(sprite(k,color),-size/2,-size/2,size,size);g.restore();
@@ -214,7 +230,7 @@ function hud(t){if(mode!=='battle'||!sess.snap)return;const S=S_(),b=sess.b||ses
   side(true,(pa?.name||'Attacker'),pa?.color||'#ff6b6b',aNow,aMax,'troops');side(false,(pd?.name||'Defenders'),pd?.color||'#9fb4c4',dNow,dMax,'troops');
   const r=sess.b?sess.b.log.length:RS(),frac=sess.b?clamp((hNow()-(sess.b.next-RD()))/RD(),0,1):1;
   g.fillStyle='rgba(5,10,18,.85)';g.beginPath();g.roundRect(cx-52,10,104,44,10);g.fill();g.strokeStyle='#e8b84a';g.lineWidth=1.6;g.stroke();
-  g.fillStyle='#ffd978';g.font='800 14px Cinzel,serif';g.textAlign='center';g.fillText(sess.done?'FINISHED':`ROUND ${Math.min(RS(),r+1)}/${RS()}`,cx,24);
+  g.fillStyle='#ffd978';g.font='800 14px Cinzel,serif';g.textAlign='center';g.fillText(sess.done?'FINISHED':(sess.b&&sess.b.tb?'LIVE '+Math.floor(sess.b.tb.t)+'s':`ROUND ${Math.min(RS(),r+1)}/${RS()}`),cx,24);
   for(let i=0;i<RS();i++){g.fillStyle=i<r?'#ffd978':'#2a3a4d';g.fillRect(cx-42+i*14.5,36,12,5)}if(!sess.done){g.fillStyle='#ffd97899';g.fillRect(cx-42+Math.min(RS()-1,r)*14.5,36,12*frac,5)}
   const lg=(sess.b||sess.snap).log.slice(-1)[0];if(lg){g.font='700 13px "Barlow Condensed",sans-serif';g.fillStyle='#fff';g.strokeStyle='rgba(4,10,18,.9)';g.lineWidth=3;const s=`last round: attack ${lg.A} vs defense ${lg.D}${lg.out>0?'  (tactic countered their stance +30%)':lg.out<0?'  (their stance stopped the tactic)':''}`;g.strokeText(s,cx,68);g.fillText(s,cx,68)}
   if(banner&&t<banner.until){const k=clamp((banner.until-t)/.5,0,1)*clamp((t-banner.at)*4,0,1);g.globalAlpha=k;g.font='800 56px Cinzel,serif';g.lineWidth=7;g.strokeStyle='rgba(4,10,18,.92)';g.strokeText(banner.text,cx,H*.3);g.fillStyle=banner.color;g.fillText(banner.text,cx,H*.3);g.globalAlpha=1}
@@ -235,8 +251,23 @@ function finishSession(t){const S=S_(),b=sess.b;sess.done=true;sess.live=false;s
   const me=uid_(),mineIn=e&&(e.by===me||e.vs===me),good=e?(e.by===me?e.won:!e.won):false;
   banner={text:e?(mineIn?(good?(e.by===me?'VICTORY':'DEFENSE HELD'):(e.by===me?'REPELLED':'TERRITORY LOST')):(e.won?'CONQUERED':'REPELLED')):'BATTLE OVER',color:mineIn?(good?'#7dff9a':'#ff6b6b'):'#ffd35c',at:t,until:t+60};
   if(C.sound)C.sound(mineIn?(good?'win':'lose'):'click');
-  for(const en of ents)if(en.side==='a'&&e&&!e.won&&!en.dying)kill(en);sig=''}
+  if(!(b&&b.tb))for(const en of ents)if(en.side==='a'&&e&&!e.won&&!en.dying)kill(en);sig=''}
+function tacUpdate(dt,t){const b=sess.b,tb=b.tb,side=mySide(),T=Tactics;
+  const seen=side?T.visibleTo(tb,side):null,byId=new Map(ents.map(e=>[e.tid,e]));
+  for(const u of tb.units){let e=byId.get(u.id);
+    if(!e){e={tid:u.id,side:u.side,kind:u.kind,line:1,x:u.x,y:u.y,home:[u.x,u.y],ph:Math.random()*TAU,cool:0,flash:0,air:false,sea:false,age:0,face:u.side==='d'?1:-1,dying:0};ents.push(e)}
+    e.u=u;e.n=u.n;e.sq=u.sq||undefined;e.hpr=u.hp/(u.n0*T.ST[u.kind].hp);e.hide=!!(side&&u.side!==side&&!seen.has(u.id));
+    if(u.n<=0){if(!e.dying)e.dying=.001}
+    const dx=u.x-e.x,dy=u.y-e.y,d=Math.hypot(dx,dy),k=1-Math.pow(.02,dt);e.vx=d>.03?dx/d*Math.min(d/dt,3):0;e.vy=d>.03?dy/d*Math.min(d/dt,3):0;e.x+=dx*k;e.y+=dy*k;
+    const sdx=e.vx-e.vy;if(Math.abs(sdx)>.15)e.face=sdx>0?1:-1;
+    e.age+=dt;e.flash=Math.max(0,e.flash-dt);
+    /* tracers: fire at the target the engine picked */
+    if(u.tgt&&u.n>0&&!e.hide){e.cool-=dt;if(e.cool<=0){const f=byId.get(u.tgt);if(f&&f.u){e.cool=({art:1.4,tank:.9}[u.kind]||.5)*(.7+Math.random()*.6);e.flash=.1;const lob=u.kind==='art';
+      shots.push({x0:e.x,y0:e.y,x1:f.x,y1:f.y,h0:lob?10:14,h1:6,t:0,dur:lob?.9:.25,kind:lob?'lob':'bullet',color:u.side==='a'?'#ff9a8a':'#9ad4ff',arc:lob?40:0,big:lob?1.2:.5})}}}}
+  for(const e of ents)if(e.dying){e.dying+=dt;if(e.dying>.8){e.gone=true;if(e.kind==='tank'||e.kind==='art')wrecks.push({x:e.x,y:e.y,k:e.kind,t:0})}}
+  ents=ents.filter(e=>!e.gone)}
 function update(dt,t){const S=S_(),x=S.c[idx],b=sess.b;
+  if(b&&b.tb){tacUpdate(dt,t)}else{
   if(!sess.done){
     /* momentum from the last round decides how far the attackers push */
     const lg=(b||sess.snap)&&(b||sess.snap).log.slice(-1)[0];if(lg)sess.mom+=(clamp(lg.A/(lg.A+lg.D||1),0,1)-sess.mom)*dt*.8;
@@ -259,6 +290,7 @@ function update(dt,t){const S=S_(),x=S.c[idx],b=sess.b;
       if(foes.length){const nearest=foes.filter(v=>!v.air).sort((a,c)=>Math.hypot(a.x-e.x,a.y-e.y)-Math.hypot(c.x-e.x,c.y-e.y));const tgt=(e.kind==='aa'?foes.filter(v=>v.air)[0]:null)||nearest[Math.floor(Math.random()*Math.min(4,nearest.length))]||foes[0];if(tgt)fire(e,tgt)}}}}
   ents=ents.filter(e=>!e.gone);
   for(const e of ents)e.flash=Math.max(0,e.flash||0);
+  }
   /* projectiles */
   shots=shots.filter(s=>{s.t+=dt;if(s.t<0)return true;if(s.t>=s.dur){const big=s.big,air=s.kind==='lob'||s.kind==='bomb';boom(s.x1,s.y1,big*(air?1:.7),0);
     if(s.kind==='bullet'||s.kind==='shell'){if(Math.random()<.55)parts.push({x:s.x1,y:s.y1,z:3,vx:0,vy:0,vz:20,life:.5,age:0,size:3,grow:6,color:DUST,a:.7})}
@@ -343,25 +375,32 @@ function panelHTML(){const S=S_(),x=S.c[idx],me=S.P[uid_()],own=x.o===uid_(),see
     h+='<h4>Stance</h4><div class="row">'+Object.entries(STANCE).map(([k,l])=>btn(l,{k:'stance',c:idx,what:k},x.st===k?'class="main"':'')).join('')+'</div>'}
   return h}
 function reachFrom(){const S=S_(),me=uid_();return C.MAP.map((m,i)=>i).filter(j=>j!==idx&&S.c[j].o===me&&sumU(S.c[j].u)>0&&[...C.MAP[j].l,...C.MAP[j].s].includes(idx))}
-function squadsHTML(){let h='';{const m=mine(),kinds=KINDS.filter(k=>m.some(e=>e.kind===k)),cnt=s=>m.filter(e=>e.sq===s).length,sb=(l,a,v,c='')=>`<button data-sq="${a}"${v!==undefined?` data-v="${v}"`:''} ${c}>${l}</button>`;
+function squadsHTML(){let h='';if(sess.b&&sess.b.tb)return tacHTML();{const m=mine(),kinds=KINDS.filter(k=>m.some(e=>e.kind===k)),cnt=s=>m.filter(e=>e.sq===s).length,sb=(l,a,v,c='')=>`<button data-sq="${a}"${v!==undefined?` data-v="${v}"`:''} ${c}>${l}</button>`;
     h+=`<h4>Squads</h4><p class="dim">Tap your troops on the map to select them (white rings), or use the buttons. Then tap a spot to send them there. Selected: <b>${sel.size}</b>. Squad positions are only on your screen. They don't change how the fight is calculated, except that moving a whole unit type forward or back changes its line.</p>`;
     h+='<div class="row">'+sb('All','all')+sb('Front line','line',0)+sb('Mid','line',1)+sb('Rear','line',2)+sb('None','clear')+'</div>';
     h+='<div class="row">'+kinds.map(k=>sb(U[k].n,'kind',k)).join('')+'</div>';
     h+='<div class="row">'+sb('Half','frac',.5)+sb('A quarter','frac',.25)+sb('Assign A','assign','A')+sb('Assign B','assign','B')+sb('Assign C','assign','C')+'</div>';
     h+='<div class="row">'+['A','B','C'].map(s=>sb(`Squad ${s} (${cnt(s)})`,'pick',s,`style="border-color:${SQC[s]}"`)).join('')+sb('Release selected','free')+sb('Reset all','reset')+'</div>'}
   return h}
+function tacHTML(){const m=mine(),kinds=[...new Set(m.map(e=>e.kind))],cnt=s=>m.filter(e=>e.sq===s).length,sb=(l,a,v,c='')=>`<button data-sq="${a}"${v!==undefined?` data-v="${v}"`:''} ${c}>${l}</button>`;
+  let h=`<h4>Your troops</h4><p class="dim">Tap a platoon to select it, then tap the map to send it there. Mountains block shots. Units in forest are hidden until an enemy gets within 2 tiles or they fire. Hills give range and cover. Selected: <b>${sel.size}</b>.</p>`;
+  h+='<div class="row">'+sb('All','all')+sb('None','clear')+sb('Half','frac',.5)+kinds.map(k=>sb(U[k].n,'kind',k)).join('')+'</div>';
+  h+='<div class="row">'+sb('Hold position','stance','hold')+sb('Advance','stance','advance')+sb('Hunt enemies','stance','hunt')+sb('Stop','stop')+'</div>';
+  h+='<div class="row">'+['A','B','C'].map(s=>sb(`Assign ${s}`,'assign',s)).join('')+['A','B','C'].map(s=>sb(`Squad ${s} (${cnt(s)})`,'pick',s,`style="border-color:${SQC[s]}"`)).join('')+'</div>';
+  return h}
 function battlePanel(b,snapB){const S=S_(),me=uid_(),bb=b||snapB;if(!bb)return '';const x=S.c[idx],isA=bb.id===me,isD=x.o===me&&!sess.done,live=!!b;let h='';
   const pa=S.P[bb.id],pd=S.P[bb.def]||S.P[x.o];
-  h+=`<p><b style="color:${pa?.color}">${esc_(pa?.name||'?')}</b> attacks <b style="color:${pd?.color||'#aaa'}">${esc_(pd?.name||'defenders')}</b>. Round ${Math.min(RS(),bb.log.length+(live?1:0))} of ${RS()}. ${live?'Each round lasts '+C.dur(RD())+'.':''}</p>`;
+  h+=`<p><b style="color:${pa?.color}">${esc_(pa?.name||'?')}</b> attacks <b style="color:${pd?.color||'#aaa'}">${esc_(pd?.name||'defenders')}</b>. ${bb.tb?'Live battle, '+Math.floor(bb.tb.t)+' seconds in.':'Round '+Math.min(RS(),bb.log.length+(live?1:0))+' of '+RS()+'.'}</p>`;
   if(sess.done){const e=sess.res;h+=`<div class="binfo big">${e?(e.won?`${esc_(pa?.name)} conquered ${esc_(C.MAP[idx].n)}.`:`The attack on ${esc_(C.MAP[idx].n)} was repelled.`):'The battle is over.'}</div>`;const r=S.reports.filter(v=>v.ids.includes(bb.id)&&v.lines&&v.t>=bb.start-.01).slice(-1)[0];if(r)h+=`<p class="dim">${r.lines.slice(-4).map(esc_).join('<br>')}</p>`;h+='<div class="row"><button data-c="base" class="main">Back to the base</button></div>';return h}
-  if(isA&&live){const lg=bb.log;h+=`<h4>Your orders</h4><p class="dim">The enemy's stance decides what works: Flanking beats Dig in, Blitz beats Mobile reserve, Frontal push beats Counterattack. They can change it too.</p>`;
+  if(isA&&live&&bb.tb)h+='<div class="row">'+btn('Retreat now',{k:'retreat',key:bb.key})+'</div>';
+  if(isA&&live&&!bb.tb){const lg=bb.log;h+=`<h4>Your orders</h4><p class="dim">The enemy's stance decides what works: Flanking beats Dig in, Blitz beats Mobile reserve, Frontal push beats Counterattack. They can change it too.</p>`;
     h+='<div class="row">'+Object.entries(TACTIC).map(([k,l])=>btn(l,{k:'tactic',key:bb.key,tac:k},bb.tac===k?'class="main"':'')).join('')+'</div>';
     h+='<h4>Focus fire</h4><div class="row">'+[['units','Troops'],['fort','Forts and trenches'],['fac','Factories']].map(([k,l])=>btn(l,{k:'focus',key:bb.key,what:k},bb.focus===k?'class="main"':'')).join('')+'</div><p class="dim">Hitting buildings costs 15% attack power. Artillery and bombers do double damage to forts.</p>';
     h+='<div class="row">'+btn('Retreat now',{k:'retreat',key:bb.key})+'</div>'}
-  if(isD&&live)h+=`<h4>Your defense</h4><div class="row">${Object.entries(STANCE).map(([k,l])=>btn(l,{k:'stance',c:idx,what:k},x.st===k?'class="main"':'')).join('')}</div><p class="dim">Their tactic is ${TACTIC[bb.tac]}. ${bb.tac==='flank'?'Mobile reserve stops it.':bb.tac==='blitz'?'Counterattack stops it.':'Dig in stops it.'}</p>`;
+  if(isD&&live&&!bb.tb)h+=`<h4>Your defense</h4><div class="row">${Object.entries(STANCE).map(([k,l])=>btn(l,{k:'stance',c:idx,what:k},x.st===k?'class="main"':'')).join('')}</div><p class="dim">Their tactic is ${TACTIC[bb.tac]}. ${bb.tac==='flank'?'Mobile reserve stops it.':bb.tac==='blitz'?'Counterattack stops it.':'Dig in stops it.'}</p>`;
   if((isA||isD)&&live){const from=isA?C.MAP.map((m,i)=>i).filter(j=>j!==idx&&j!==bb.from&&S.c[j].o===me&&sumU(S.c[j].u)>0&&[...C.MAP[j].l,...C.MAP[j].s].includes(bb.to)):reachFrom();
     h+='<h4>Reinforce</h4>'+(from.length?from.map(j=>`<div class="rowl"><span>${esc_(C.MAP[j].n)}: ${fmt(sumU(S.c[j].u))} troops</span>${btn('Send 70%',{k:'go',from:j,to:idx,u:share(S.c[j].u,.7),tac:bb.tac,mode:isA?'assault':'move'})}</div>`).join(''):'<p class="dim">No other country of yours borders this one with troops to spare. Troops need about '+C.dur(2)+' to arrive.</p>')}
-  if(isD&&live){h+='<h4>Unit lines</h4>'+KINDS.filter(k=>x.u[k]>0).map(k=>{const L=x.dep?.[k]??LINE[k]??1;return`<div class="rowl"><span>${icon(k)} ${U[k].n} ${fmt(x.u[k])}</span><span class="seg">${['Front','Mid','Rear'].map((n,i)=>btn(n,{k:'deploy',c:idx,u:k,line:i},L===i?'class="main"':'')).join('')}</span></div>`}).join('')}
+  if(isD&&live&&!bb.tb){h+='<h4>Unit lines</h4>'+KINDS.filter(k=>x.u[k]>0).map(k=>{const L=x.dep?.[k]??LINE[k]??1;return`<div class="rowl"><span>${icon(k)} ${U[k].n} ${fmt(x.u[k])}</span><span class="seg">${['Front','Mid','Rear'].map((n,i)=>btn(n,{k:'deploy',c:idx,u:k,line:i},L===i?'class="main"':'')).join('')}</span></div>`}).join('')}
   if((isA||isD)&&live)h+=squadsHTML();
   if(!isA&&!isD)h+='<p class="dim">You are watching. Allies can send reinforcements by moving troops here.</p>';
   h+=`<h4>Forces now</h4><p class="dim">Attackers: ${KINDS.filter(k=>bb.atk[k]>0).map(k=>U[k].n+' '+Math.floor(bb.atk[k])).join(', ')||'none'}<br>Defenders: ${KINDS.filter(k=>x.u[k]>0).map(k=>U[k].n+' '+Math.floor(x.u[k])).join(', ')||'none'}</p>`;

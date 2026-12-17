@@ -1,6 +1,7 @@
 /* Long Conquest rules engine. Pure: the world is rebuilt from everyone's orders. */
 const H=36e5,SEASON=2160;
 const COLORS=['#e6194b','#3cb44b','#ffe119','#4363d8','#f58231','#911eb4','#42d4f4','#f032e6','#bfef45','#fabed4','#469990','#dcbeff','#9a6324','#fffac8','#800000','#aaffc3'];
+const TAC=typeof module!=='undefined'?require('./tactics.js'):Tactics;
 const COSTX=30;
 const U={ /* attack, defense, money, metal, oil per move; beats = bonus against */
   inf:{n:'Infantry',a:1,d:1.6,m:10,me:0,o:0,beats:['sf'],role:'Cheap defenders. Only infantry, tanks and special forces can capture land. +30% defending mountains and jungle.'},
@@ -100,7 +101,7 @@ function shrink(u,L,dep,seed){const tot=worth(u);if(!tot||L<=0)return{...u};let 
   const r={};for(const k in u){const w=LINEW[(dep&&dep[k])??LINE[k]??1],f=Math.min(.95,L*w/(W||1)),v=u[k]*(1-f),n=Math.floor(v)+(rnd(seed,k)<v%1?1:0);if(n>0)r[k]=n}return r}
 
 function sim(world,players,now,MAP){
-  const gh=t=>(t-world.start)/H*world.speed,end=Math.min(gh(now),SEASON),ROUND=Math.max(.1,20*world.speed/3600),ROUNDS=6;
+  const gh=t=>(t-world.start)/H*world.speed,end=Math.min(gh(now),SEASON),ROUND=2*world.speed/3600,ROUNDS=6,TSTEPS=4;
   const c=MAP.map((m,i)=>({o:null,u:{inf:20+12*stats(m.n)[1]+hash('n'+i)%25,aa:stats(m.n)[0],tank:2*Math.max(0,stats(m.n)[0]-2),art:stats(m.n)[1]},st:['dig','reserve','counter'][hash('st'+i)%3],occupied:0,hit:null,fac:0,infra:0,fort:0,trench:0,happy:70,pop:5+hash('p'+i)%20,vet:0,fallout:0,sick:0,ambush:0,block:null,ter:terrain(m.n),blds:[],dep:{}}));
   const P={},moves=[],battles=[],listings=[],news=[],chat=[],reports=[],treaty={},offers=[],wars={},council=[],events=[],fx=[];
   const banned=new Set(world.banned||[]);
@@ -155,12 +156,12 @@ function sim(world,players,now,MAP){
     const x=c[m.to],p=P[m.id],name=MAP[m.to].n;
     if(m.fake)return;
     if(m.mode==='blockade'){x.block={id:m.id,u:m.u,from:m.from};say(h,p.name+' blockaded '+name);return}
-    if(x.o&&friends(m.id,x.o)){addUnits(x,m.u);return}
+    if(x.o&&friends(m.id,x.o)){addUnits(x,m.u);const ab=battles.find(b=>b.to===m.to);if(ab&&ab.tb)TAC.reinforce(ab.tb,'d',m.u);return}
     if(!x.o&&m.ret){capture(x,m.to,m.id,h);addUnits(x,m.u);return}
     if(x.o&&(has(m.id,x.o,'nap')||ceasefire>h)){const back=c[m.from];if(back.o===m.id)addUnits(back,m.u);return}
     const active=battles.find(b=>b.to===m.to);
     if(active){
-      if(active.id===m.id){addUnits({u:active.atk},m.u);active.aw0+=worth(m.u);if(!active.pincer&&m.from!==active.from){active.pincer=true;active.modA*=1.2}say(h,p.name+' sent reinforcements to '+name);fx.push({t:h,k:'reinforce',to:m.to,by:m.id,key:m.key});return}
+      if(active.id===m.id){addUnits({u:active.atk},m.u);if(active.tb)TAC.reinforce(active.tb,'a',m.u);active.aw0+=worth(m.u);if(!active.pincer&&m.from!==active.from){active.pincer=true;active.modA*=1.2}say(h,p.name+' sent reinforcements to '+name);fx.push({t:h,k:'reinforce',to:m.to,by:m.id,key:m.key});return}
       moves.push({...m,eta:active.next+ROUND*ROUNDS+.001});return}
     const def=x.o,q=P[def];
     let atk={...m.u},ambushed=0;
@@ -177,6 +178,9 @@ function sim(world,players,now,MAP){
     x.hit={id:m.id,from:m.from,t:h};
     battles.push({key:m.key,id:m.id,def,from:m.from,to:m.to,atk,atk0:{...atk},d0:{...x.u},aw0:worth(atk),dw0:worth(x.u),mode:m.mode,tac:m.tac,gen:m.gen,vet:m.vet,sea:m.sea,
       start:h,next:h+ROUND,r:0,focus:'units',modA,pincer,ambushed,log:[],dep:{...(c[m.from].dep||{})},prev:{a:{...atk},d:{...x.u},h}});
+    {const nb=battles[battles.length-1],bm_=baseMap(m.to,MAP),gd=q&&q.gens.find(g=>g.trait==='defender');
+    const mulD=(1+.07*x.vet)*(gd?1.1+.05*gd.lvl:1)*(q&&q.capital===m.to&&underdog(MAP[m.to].n)?1.3:1)*DEFB[x.ter];
+    nb.tb=TAC.create({t:bm_.t,blds:x.blds.map(v=>({b:v.b,x:v.x,y:v.y,hp:v.hp}))},atk,x.u,{dir:approachDir(m.to,m.from,MAP),cap:[BW/2,BH/2],mulA:modA,mulD,per:Math.max(40,Math.ceil(Math.max(sum(atk),sum(x.u))/30))})}
     fx.push({t:h,k:'clash',from:m.from,to:m.to,by:m.id,vs:def,key:m.key,mode:m.mode});
     say(h,`${p.name} attacked ${name}${q?' ('+q.name+')':''}: the battle has begun`,q?def:undefined);
     if(q&&q.auto.stance&&!(x.manual>=h))x.st=counterOf(m.tac)||x.st;
@@ -190,23 +194,11 @@ function sim(world,players,now,MAP){
     const h=b.next,x=c[b.to],p=P[b.id],q=P[x.o];b.next=h+ROUND;b.r++;
     if(x.o===b.id){const back=c[b.from];addUnits(x,b.atk);battles.splice(battles.indexOf(b),1);return}
     const prev={a:{...b.atk},d:{...x.u},h};
-    const heavy=(b.atk.art||0)+(b.atk.bmb||0)+(b.atk.navy||0)>0?1:.5;
-    let A=power(b.atk,b.id,x,b.to,h,true,x.u)*b.modA;
-    let D=power(x.u,x.o,x,b.to,h,false,b.atk)*DEFB[x.ter]*defMult(x,b.to,b.from,MAP)*(1+.07*x.vet);
-    if(q){const g=q.gens.find(g=>g.trait==='defender');if(g)D*=1.1+.05*g.lvl;if(q.capital===b.to&&underdog(MAP[b.to].n))D*=1.3}
-    if(q&&q.auto.stance&&!(x.manual>=b.start))x.st=counterOf(b.tac)||x.st;
-    const out=BEATS[b.tac]===x.st?1:STOPS[x.st]===b.tac?-1:0;if(out>0)A*=1.3;if(out<0)D*=1.3;
-    if(b.focus!=='units')A*=.85;
-    const ra=(A+D)>0?A/(A+D):.5,rA=D>0?A/D:99,rD=A>0?D/A:99,La=Math.min(1,.34*(1-ra)+Math.max(0,rD-1)*.25),Ld=Math.min(1,.34*ra+Math.max(0,rA-1)*.25);
-    b.atk=shrink(b.atk,La,b.dep,'a'+b.key+b.r);x.u=shrink(x.u,Ld,x.dep,'d'+b.key+b.r);
-    const dir=approachDir(b.to,b.from,MAP);
-    for(const bl of x.blds){const e=exposure(bl.x,bl.y,dir);
-      if(bl.b==='fort'||bl.b==='trench'){if(e>.45)bl.hp=Math.max(0,bl.hp-.1*ra*(b.focus==='fort'?2.4*heavy:1))}
-      else if(bl.b==='fac'&&b.focus==='fac'&&e>.3)bl.hp=Math.max(0,bl.hp-.24*ra*heavy)}
-    b.log.push({h,r:b.r,A:Math.round(A),D:Math.round(D),tac:b.tac,st:x.st,out,a:sum(b.atk),d:sum(x.u)});b.prev=prev;
-    const troops=(b.atk.inf||0)+(b.atk.tank||0)+(b.atk.sf||0),aw=worth(b.atk),dw=worth(x.u);let end=null;
-    if(!troops||aw<.12*b.aw0)end='lose';else if(dw<.1*b.dw0||!sum(x.u))end='win';else if(b.r>=ROUNDS)end=A*(1-La)>D*(1-Ld)?'win':'lose';
-    if(end)finish(b,end==='win',h);
+    const tb=b.tb;for(let s=0;s<TSTEPS&&!tb.over;s++)TAC.step(tb,.5);
+    const ca=TAC.counts(tb,'a'),cd=TAC.counts(tb,'d');
+    for(const k of TAC.KINDS){if(b.atk[k]||ca[k])b.atk[k]=ca[k]||0;if(x.u[k]||cd[k])x.u[k]=cd[k]||0}
+    b.prev=prev;
+    if(tb.over)finish(b,tb.over.won,h);
   }
   function finish(b,won,h){
     battles.splice(battles.indexOf(b),1);
@@ -320,6 +312,8 @@ function sim(world,players,now,MAP){
       p.money-=d.m;p.metal-=d.me;break}
     case'demolish':{if(!x||x.o!==o.id)break;const n=x.blds.findIndex(b=>b.x===o.tx&&b.y===o.ty);if(n<0)break;const d=BLD[x.blds[n].b];x.blds.splice(n,1);recount(x);p.money+=Math.floor(d.m/2);break}
     case'deploy':if(x&&x.o===o.id&&MOBILE.includes(o.u)&&[0,1,2].includes(o.line))x.dep={...x.dep,[o.u]:o.line};break;
+    case'tsq':{const b=battles.find(v=>v.key===o.key&&v.tb);if(!b)break;const side=o.id===b.id?'a':(c[b.to].o===o.id||friends(o.id,c[b.to].o))?'d':null;if(!side)break;
+      TAC.order(b.tb,{side,ids:Array.isArray(o.ids)?o.ids.slice(0,60):undefined,sq:o.sq,x:o.x===undefined?undefined:+o.x,y:o.y===undefined?undefined:+o.y,stance:['hold','advance','hunt'].includes(o.stance)?o.stance:undefined,sq2:typeof o.sq2==='string'?o.sq2.slice(0,1):undefined,clear:!!o.clear});break}
     case'tactic':{const b=battles.find(v=>v.id===o.id&&v.key===o.key);if(b&&TACTIC[o.tac])b.tac=o.tac;break}
     case'focus':{const b=battles.find(v=>v.id===o.id&&v.key===o.key);if(b&&['units','fort','fac'].includes(o.what))b.focus=o.what;break}
     case'stance':if(x&&x.o===o.id&&STANCE[o.what]){x.st=o.what;x.manual=h}break;

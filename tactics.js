@@ -12,10 +12,10 @@ const KINDS=Object.keys(ST);
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 function create(map,atk,def,opt){ /* map: {t:[rows],BW,BH,blds:[{b,x,y,hp}]}, atk/def: {kind:count}, opt:{dir:[dx,dy],cap:[x,y]} */
   const W=map.t[0].length,H=map.t.length,dir=opt.dir||[1,0],cap=opt.cap||[W/2,H/2];
-  const B={map,W,H,cap,dir,t:0,units:[],nid:1,over:null,log:[],rev:{a:{},d:{}},opts:{}};
+  const B={map,W,H,cap,dir,t:0,units:[],nid:1,over:null,log:[],opts:{dmg:opt.dmg||.3,limit:opt.limit||1200,per:opt.per||40},mul:{a:opt.mulA||1,d:opt.mulD||1},vis:{a:new Set(),d:new Set()},visT:-9};
   for(const side of['a','d']){const src=side==='a'?atk:def;
     for(const k of KINDS){const n=Math.floor(src[k]||0);if(n<=0)continue;
-      const plats=Math.max(1,Math.min(8,Math.ceil(n/Math.max(1,(opt.per||40)))));
+      const plats=Math.max(1,Math.min(6,Math.ceil(n/Math.max(1,(opt.per||40)))));
       for(let i=0;i<plats;i++){const cnt=Math.floor(n/plats)+(i<n%plats?1:0);if(!cnt)continue;
         B.units.push({id:B.nid++,side,kind:k,n:cnt,n0:cnt,hp:cnt*ST[k].hp,x:0,y:0,sq:'',tx:null,ty:null,stance:side==='a'?'advance':'hold',revealed:-99,cool:0})}}}
   /* place: defenders around the capture point, attackers on the edge the enemy comes from */
@@ -43,19 +43,32 @@ function visibleTo(B,side){const mine=B.units.filter(u=>u.side===side&&u.n>0),fo
   return vis}
 function coverMul(B,u){const c=tileAt(B,u.x,u.y);let m=1;if(c==='f')m*=.6;else if(c==='h')m*=.8;
   const b=bldAt(B,u.x,u.y);if(b&&b.b==='fort')m*=.5;else if(b&&b.b==='trench')m*=.6;return m}
+function reinforce(B,side,counts){const dir=B.dir,perp=[-dir[1],dir[0]];let i=0;for(const k of KINDS){const n=Math.floor(counts[k]||0);if(n<=0)continue;
+  const ex=B.units.find(u=>u.side===side&&u.kind===k&&u.n>0);if(ex&&B.units.filter(u=>u.side===side&&u.kind===k&&u.n>0).length>=6){ex.n+=n;ex.n0+=n;ex.hp+=n*ST[k].hp;continue}
+  const d=side==='a'?Math.min(B.W,B.H)*.5+3:1.2,x=clamp(B.cap[0]+dir[0]*d+perp[0]*(i++*1.1-1),.5,B.W-.5),y=clamp(B.cap[1]+dir[1]*d+perp[1]*(i*1.1-1),.5,B.H-.5);
+  const u={id:B.nid++,side,kind:k,n,n0:n,hp:n*ST[k].hp,x,y,sq:'',tx:null,ty:null,stance:side==='a'?'advance':'hold',revealed:-99,cool:0};if(!walk(B,k,u.x,u.y)){const s=free(B,u);u.x=s[0];u.y=s[1]}B.units.push(u)}}
 function order(B,o){ /* {ids|sq, x,y, stance} */
-  for(const u of B.units){if(u.n<=0)continue;if(o.sq?u.sq===o.sq:(o.ids||[]).includes(u.id)){
+  for(const u of B.units){if(u.n<=0)continue;if(o.side&&u.side!==o.side)continue;if(o.sq?u.sq===o.sq:(o.ids||[]).includes(u.id)){
     if(o.sq2!==undefined)u.sq=o.sq2;if(o.x!==undefined){u.tx=clamp(o.x,.5,B.W-.5);u.ty=clamp(o.y,.5,B.H-.5)}if(o.clear){u.tx=u.ty=null}if(o.stance)u.stance=o.stance}}}
-function assign(B,ids,sq){for(const u of B.units)if(ids.includes(u.id))u.sq=sq}
+function assign(B,ids,sq){/* unused */for(const u of B.units)if(ids.includes(u.id))u.sq=sq}
+function field(B,gx,gy){const key=(gx|0)+','+(gy|0);B.fields=B.fields||{};if(B.fields[key])return B.fields[key];
+  const W=B.W,H=B.H,d=new Int16Array(W*H).fill(-1),sx=clamp(gx|0,0,W-1),sy=clamp(gy|0,0,H-1),q=[sy*W+sx];d[q[0]]=0;
+  for(let i=0;i<q.length;i++){const c=q[i],x=c%W,y=(c/W)|0;for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=W||ny>=H)continue;const k=ny*W+nx;if(d[k]>=0)continue;const ch=B.map.t[ny][nx];if(ch==='m'||ch==='w')continue;if(dx&&dy){const a=B.map.t[y][nx],b=B.map.t[ny][x];if(a==='m'||a==='w'||b==='m'||b==='w')continue}d[k]=d[c]+1;q.push(k)}}
+  return B.fields[key]=d}
+function waypoint(B,u,gx,gy){const d=field(B,gx,gy),W=B.W,H=B.H,cx=Math.floor(u.x),cy=Math.floor(u.y);
+  if(cx===(gx|0)&&cy===(gy|0))return[gx,gy];const here=d[cy*W+cx];if(here<0)return[gx,gy];
+  let best=null,bv=here;for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){const nx=cx+dx,ny=cy+dy;if(nx<0||ny<0||nx>=W||ny>=H)continue;const v=d[ny*W+nx];if(v>=0&&v<bv){bv=v;best=[nx+.5,ny+.5]}}
+  return best||[gx,gy]}
 function step(B,dt){if(B.over)return;B.t+=dt;
-  const visA=visibleTo(B,'a'),visD=visibleTo(B,'d'),vis={a:visA,d:visD},byId=new Map(B.units.map(u=>[u.id,u]));
+  if(B.t-B.visT>=1){B.vis={a:visibleTo(B,'a'),d:visibleTo(B,'d')};B.visT=B.t}
+  const vis=B.vis,byId=new Map(B.units.map(u=>[u.id,u]));
   for(const u of B.units){if(u.n<=0)continue;const s=ST[u.kind];u.cool=Math.max(0,u.cool-dt);
     /* pick target: nearest visible enemy in range with a clear shot (artillery only needs the side to see it) */
     let tgt=null,bd=1e9;for(const id of vis[u.side]){const e=byId.get(id);if(!e||e.n<=0)continue;const d=Math.hypot(e.x-u.x,e.y-u.y),r=s.r+(tileAt(B,u.x,u.y)==='h'?1.5:0);
       if(d>r||(s.minr&&d<s.minr))continue;if(!s.indirect&&!los(B,u.x,u.y,e.x,e.y))continue;if(d<bd){bd=d;tgt=e}}
     if(u.kind==='aa')tgt=null; /* ground fights only in this version */
     u.tgt=tgt?tgt.id:0;
-    if(tgt){let dmg=u.n*s.dps*dt*(u.n0?1:1);if(BEATS[u.kind].includes(tgt.kind))dmg*=1.5;
+    if(tgt){let dmg=u.n*s.dps*dt*B.opts.dmg*B.mul[u.side];if(BEATS[u.kind].includes(tgt.kind))dmg*=1.5;
       if(u.kind==='inf'&&tgt.kind==='tank')dmg*=.25;if(u.kind==='tank'&&tgt.heavy)dmg*=.9;
       dmg*=coverMul(B,tgt);if(!ST[u.kind].indirect||true)u.revealed=B.t;
       tgt.hp-=dmg;tgt.n=Math.max(0,Math.ceil(tgt.hp/ST[tgt.kind].hp));if(tgt.hp<=0){tgt.hp=0;tgt.n=0}tgt.revealed=Math.max(tgt.revealed,B.t)}
@@ -63,9 +76,9 @@ function step(B,dt){if(B.over)return;B.t+=dt;
     let gx=u.tx,gy=u.ty;
     if(gx===null||gx===undefined){ if(u.stance==='advance'||u.stance==='hunt'){gx=B.cap[0];gy=B.cap[1];if(u.stance==='hunt'&&tgt){gx=tgt.x;gy=tgt.y}} }
     if(gx!==null&&gx!==undefined&&!(tgt&&u.stance==='hold'&&u.tx==null)){
-      const stopAt=(u.tx==null&&tgt)?1:.3;const dx=gx-u.x,dy=gy-u.y,d=Math.hypot(dx,dy);
+      const stopAt=(u.tx==null&&tgt)?1:.3;const wp=waypoint(B,u,gx,gy),dx0=gx-u.x,dy0=gy-u.y,d=Math.hypot(dx0,dy0),dx=wp[0]-u.x,dy=wp[1]-u.y,dl=Math.hypot(dx,dy)||1;
       if(d>stopAt&&!(tgt&&u.tx==null&&bd<s.r*.7)){const c=tileAt(B,u.x,u.y);let sp=s.sp*(c==='f'||c==='h'?.7:1)*dt;sp=Math.min(sp,d);
-        let nx=u.x+dx/d*sp,ny=u.y+dy/d*sp;
+        let nx=u.x+dx/dl*sp,ny=u.y+dy/dl*sp;
         if(walk(B,u.kind,nx,ny)&&!(s.heavy&&tileAt(B,nx,ny)==='h'&&false)){u.x=nx;u.y=ny}
         else{ /* slide around obstacles */ let ok=false;for(const a of[.6,-.6,1.2,-1.2,1.9,-1.9]){const ca=Math.cos(a),sa=Math.sin(a),vx=dx/d*ca-dy/d*sa,vy=dx/d*sa+dy/d*ca,px=u.x+vx*sp,py=u.y+vy*sp;if(walk(B,u.kind,px,py)){u.x=px;u.y=py;ok=true;break}}
           if(!ok&&d<1)u.tx=u.ty=null}}
@@ -76,6 +89,6 @@ function step(B,dt){if(B.over)return;B.t+=dt;
   if(!live('a').length)B.over={won:false,t:B.t};else if(!live('d').length)B.over={won:true,t:B.t};
   else if(B.t>=(B.opts.limit||900)){const wa=live('a').reduce((s,u)=>s+u.hp,0),wd=live('d').reduce((s,u)=>s+u.hp,0);B.over={won:wa>wd,t:B.t,timeout:true}}}
 function counts(B,side){const o={};for(const u of B.units)if(u.side===side&&u.n>0)o[u.kind]=(o[u.kind]||0)+u.n;return o}
-const api={ST,KINDS,create,step,order,assign,los,visibleTo,counts,tileAt};
+const api={ST,KINDS,create,step,order,reinforce,assign,los,visibleTo,counts,tileAt};
 if(typeof module!=='undefined')module.exports=api;else root.Tactics=api;
 })(typeof window!=='undefined'?window:globalThis);
