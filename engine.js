@@ -179,7 +179,7 @@ function sim(world,players,now,MAP){
     say(h,`${p.name} attacked ${name}${q?' ('+q.name+')':''}: the battle has begun`,q?def:undefined);
     if(q&&q.auto.stance&&!(x.manual>=h))x.st=counterOf(m.tac)||x.st;
     if(q&&q.auto.reinforce){let sent=0;for(const j of MAP[m.to].l){if(c[j].o!==def||j===m.from||battles.some(v=>v.to===j))continue;const u={};for(const k of MOBILE){if(k==='aa'||SEA.includes(k))continue;const n=Math.floor((c[j].u[k]||0)*.4);if(n>0){u[k]=n;c[j].u[k]-=n}}
-      if(sum(u)){moves.push({id:def,from:j,to:m.to,u,mode:'move',tac:'frontal',sea:false,start:h,eta:h+1,key:def+':auto'+h+':'+j,vet:c[j].vet});sent++}}
+      if(sum(u)){moves.push({id:def,from:j,to:m.to,u,mode:'move',tac:'frontal',sea:false,start:h,eta:h+.5,key:def+':auto'+h+':'+j,vet:c[j].vet});sent++}}
       if(sent)say(h,`${q.name}'s border guards rushed help to ${name}`,def)}
   }
 
@@ -265,7 +265,7 @@ function sim(world,players,now,MAP){
     if(mode==='move'&&!(t.o&&friends(o.id,t.o)))return;
     if(hostile&&mode!=='move'&&(has(o.id,t.o,'nap')||ceasefire>h))return;
     const onlyAir=Object.keys(u).every(k=>AIR.includes(k));
-    let dur=onlyAir||mode==='para'?1:byLand?2:6;if(mode==='siege')dur+=12;
+    let dur=onlyAir||mode==='para'?.5:byLand?1:3;if(mode==='siege')dur+=12;
     dur*=tac==='blitz'?.7:tac==='flank'?1.3:1;dur*=1-.15*tech(o.id,'logistics');dur*=1-.03*Math.min(5,a.infra);
     if(!byLand&&weatherAt(o.to,h)==='storm')dur*=1.5;
     if(p.oil<fuel)dur*=2;

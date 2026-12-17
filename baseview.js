@@ -60,8 +60,9 @@ function spawn(side,k,instant){const air=AIR.includes(k),sea=SEAK.includes(k),di
   const from=side==='a'?[CX+dir[0]*(edgeDist(dir)+5)+perp[0]*(rn(ents.length,3)-.5)*6,CY+dir[1]*(edgeDist(dir)+5)+perp[1]*(rn(ents.length,3)-.5)*6]:[CX,CY];
   const e={side,kind:k,line:(side==='a'?sess.dep:sess.ddep)?.[k]??LINE[k]??1,x:from[0],y:from[1],home:[CX,CY],ph:Math.random()*TAU,cool:Math.random()*1.5,flash:0,air,sea,age:0,face:rn(ents.length)>.5?1:-1,dying:0};
   if(instant)e.x=e.y=NaN;ents.push(e);return e}
+const BDESC={fac:'Makes money and metal for this country. If the enemy captures it you lose the output, so hide it behind mountains, water and forts.',infra:'Roads and power. Troops arrive faster and income goes up a little. Cheap and safe to put near the middle.',fort:'Defenders inside get a big defense bonus against attacks coming from the side it faces. Best on hills, facing the enemy. Artillery and bombers hurt it most.',trench:'A cheap line of dug-in troops. Slows the enemy and cuts their losses on your side. Works best facing the enemy.',demolish:'Removes a building and gives back half the cost.'};
 const SQC={A:'#ffd23f',B:'#4ad8ff',C:'#ff6bd6'};
-function mySide(){const S=S_();if(!sess||sess.done)return null;const x=S.c[idx];if(sess.b&&sess.b.id===uid_())return'a';if(x.o===uid_()&&sess.live)return'd';return null}
+function mySide(){const S=S_();if(!sess||sess.done)return null;const x=S.c[idx];if(sess.b&&sess.b.id===uid_())return'a';if(x.o===uid_())return'd';return null}
 const mine=()=>{const s=mySide();return s?ents.filter(e=>e.side===s&&!e.dying&&!e.gone):[]};
 function squadAct(a,v){const m=mine();
   if(a==='all')sel=new Set(m);
@@ -189,6 +190,7 @@ function drawEnt(e,t){if(Number.isNaN(e.x))return;const air=e.air,k=e.kind,color
   let a=1;if(e.dying){a=1-e.dying/.6;if(a<=0)return}g.globalAlpha=a;
   const[gx,gy]=toScr(e.x,e.y);g.fillStyle='rgba(0,0,0,.3)';g.beginPath();g.ellipse(gx+(air?10*z:0),gy+size*.34+(air?8*z:0),size*.42,size*.14,0,0,TAU);g.fill();
   if(sel.has(e)||e.sq){g.save();g.lineWidth=2*z;g.strokeStyle=sel.has(e)?'#fff':SQC[e.sq]||'#fff';g.globalAlpha=a*(sel.has(e)?.95:.6);g.beginPath();g.ellipse(gx,gy+size*.34,size*.5,size*.19,0,0,TAU);g.stroke();if(e.sq){g.fillStyle=SQC[e.sq];g.globalAlpha=a;g.font=`bold ${Math.max(9,11*z)}px sans-serif`;g.textAlign='center';g.fillText(e.sq,gx,gy-size*.7)}g.restore()}
+  if(sess.b&&!e.dying){const bb=sess.b,r=e.side==='a'?(bb.atk[k]||0)/(bb.atk0[k]||1):(S_().c[idx].u[k]||0)/(bb.d0[k]||1);if(r<.995&&r>=0)bar(gx,gy-size*.8,Math.min(1,r),22)}
   let bob=0;if(k==='inf'||k==='sf'){const mv=Math.hypot(e.vx||0,e.vy||0);bob=Math.abs(Math.sin(t*(mv>.3?9:4)+e.ph))*size*(mv>.3?.14:.05)}else if(!air)bob=Math.sin(t*14+e.ph)*(e.vx||e.vy?.7:.2);
   let rot=0,flip=e.face;if(air){const o=e.orbit||0;rot=o+Math.PI/2;flip=1}
   g.save();g.translate(sx,sy-size*.42-bob);if(rot)g.rotate(rot);if(flip<0)g.scale(-1,1);if(e.dying){g.rotate(e.dying*3*(e.face))}g.drawImage(sprite(k,color),-size/2,-size/2,size,size);g.restore();
@@ -247,7 +249,7 @@ function update(dt,t){const S=S_(),x=S.c[idx],b=sess.b;
   for(const e of ents){if(Number.isNaN(e.x))continue;e.age+=dt;if(e.dying){e.dying+=dt;if(e.dying>.6){e.gone=true;if(!e.air&&!e.sea&&(e.kind==='tank'||e.kind==='art'))wrecks.push({x:e.x,y:e.y,k:e.kind,t:0})}continue}
     const hx=Number.isNaN(e.home[0])?e.x:e.home[0],hy=Number.isNaN(e.home[1])?e.y:e.home[1];
     if(e.air){e.orbit=(e.orbit||0)+dt*(e.kind==='jet'?1.2:e.kind==='bmb'?.6:.8);const r=e.kind==='jet'?6:4;const tx=hx+Math.cos(e.orbit)*r*1.3,ty=hy+Math.sin(e.orbit)*r;e.vx=(tx-e.x);e.vy=(ty-e.y);e.x=tx;e.y=ty}
-    else{const wob=sess.live&&!e.sea?Math.sin(t*1.7+e.ph)*.22:0,tx=hx+dir[0]*wob,ty=hy+dir[1]*wob,k=1-Math.pow(e.sea?.05:.12,dt),dx=tx-e.x,dy=ty-e.y,d=Math.hypot(dx,dy),sp=e.kind==='tank'?2.3:3.2,step=Math.min(d,sp*dt*(1+Math.min(3,d)));
+    else{const wob=sess.live&&!e.sea?Math.sin(t*1.7+e.ph)*.22:0,tx=hx+dir[0]*wob,ty=hy+dir[1]*wob,k=1-Math.pow(e.sea?.05:.12,dt),dx=tx-e.x,dy=ty-e.y,d=Math.hypot(dx,dy),sp=(e.kind==='tank'?2.3:3.2)*2.6,step=Math.min(d,sp*dt*(1+Math.min(3,d)));
       e.vx=d>.02?dx/d*step/dt:0;e.vy=d>.02?dy/d*step/dt:0;if(d>.02){e.x+=dx/d*step;e.y+=dy/d*step}
       const sdx=(e.vx-e.vy);if(Math.abs(sdx)>.15)e.face=sdx>0?1:-1;else if(sess.live){const sgn=(dir[0]-dir[1])>0?1:-1;e.face=e.side==='d'?sgn:-sgn}}
     e.flash=Math.max(0,e.flash-dt);
@@ -325,18 +327,28 @@ const btn=(l,o,x='')=>`<button data-o="${esc_(JSON.stringify(o))}" ${x}>${esc_(l
 function panelHTML(){const S=S_(),x=S.c[idx],me=S.P[uid_()],own=x.o===uid_(),see=C.visible(idx),m=C.MAP[idx],b=sess.b||(sess.done?null:null),snapB=sess.snap;let h='';
   h+=`<div class="bh"><b>${esc_(m.n)}</b><span class="dim">${x.o?esc_(S.P[x.o]?.name||'?'):'Unclaimed'}${own?' (you)':''}</span><button data-c="close" class="x" aria-label="Close">✕</button></div>`;
   if(mode==='battle')return h+battlePanel(b,snapB);
-  if(!see)return h+'<p class="dim">Fog of war. Get a border next to it or send spies to see their base.</p>';
+  const spyB=x.o&&x.o!==uid_()?`<div class="row">${btn('Send spies (100 money)',{k:'spy',who:x.o,op:'scout'})}</div><p class="dim">Spies show their base and troops for 24 hours. Border countries are always visible.</p>`:'';
+  if(!see)return h+'<p class="dim">Fog of war. Get a border next to it or send spies to see their base.</p>'+spyB;
   const need=own&&!!me;
   if(need){h+=`<p class="dim">Money ${Math.floor(me.money)}, metal ${Math.floor(me.metal)}. Where you build matters: forts and trenches work best on hills and facing the enemy. Factories survive best behind mountains and water.</p>`;
     h+='<div class="tools">'+Object.entries(BLD).map(([k,d])=>{const n=x.blds.filter(v=>v.b===k).length;return`<button data-tool="${k}" class="${tool===k?'main':''}" ${n>=d.max?'disabled':''}><b>${d.n}</b><small>${n}/${d.max} · ${d.m} money${d.me?', '+d.me+' metal':''}</small></button>`}).join('')+`<button data-tool="demolish" class="${tool==='demolish'?'main':''}"><b>Demolish</b><small>refunds half</small></button></div>`;
+    h+='<p class="dim bdesc">'+(tool&&BDESC[tool]?'<b>'+BLD[tool].n+':</b> '+BDESC[tool]:'Pick a building to see what it does.')+'</p>';
     h+='<div id="binfo" class="binfo">'+(tool?'Move over the map to see what each tile is worth.':'Pick a building, then tap a tile.')+'</div>'}
-  else h+=`<p class="dim">You are scouting. You can see ${x.blds.length} buildings.</p>`;
+  else h+=`<p class="dim">You are scouting. You can see ${x.blds.length} buildings.</p>`+spyB;
+  if(own&&!sess.live)h+=squadsHTML();
   h+='<h4>Defense by direction</h4>'+m.l.map(j=>{const o=S.c[j].o;return`<div class="rowl"><span>${esc_(C.MAP[j].n)}${o?' ('+esc_(S.P[o]?.name||'?')+')':''}</span><b>x${defMult(x,idx,j,C.MAP).toFixed(2)}</b></div>`}).join('')||'<p class="dim">Island: only attackable by sea or air.</p>';
   if(own){h+='<h4>Unit lines</h4><p class="dim">Front line fights first and takes the most losses. Keep artillery, anti-air and planes in the rear.</p>';
     const kinds=KINDS.filter(k=>x.u[k]>0);h+=kinds.length?kinds.map(k=>{const L=x.dep?.[k]??LINE[k]??1;return`<div class="rowl"><span>${icon(k)} ${U[k].n} ${fmt(x.u[k])}</span><span class="seg">${LINENAME.map((n,i)=>btn(['Front','Mid','Rear'][i],{k:'deploy',c:idx,u:k,line:i},L===i?'class="main"':'')).join('')}</span></div>`}).join(''):'<p class="dim">No troops stationed here.</p>';
     h+='<h4>Stance</h4><div class="row">'+Object.entries(STANCE).map(([k,l])=>btn(l,{k:'stance',c:idx,what:k},x.st===k?'class="main"':'')).join('')+'</div>'}
   return h}
 function reachFrom(){const S=S_(),me=uid_();return C.MAP.map((m,i)=>i).filter(j=>j!==idx&&S.c[j].o===me&&sumU(S.c[j].u)>0&&[...C.MAP[j].l,...C.MAP[j].s].includes(idx))}
+function squadsHTML(){let h='';{const m=mine(),kinds=KINDS.filter(k=>m.some(e=>e.kind===k)),cnt=s=>m.filter(e=>e.sq===s).length,sb=(l,a,v,c='')=>`<button data-sq="${a}"${v!==undefined?` data-v="${v}"`:''} ${c}>${l}</button>`;
+    h+=`<h4>Squads</h4><p class="dim">Tap your troops on the map to select them (white rings), or use the buttons. Then tap a spot to send them there. Selected: <b>${sel.size}</b>. Squad positions are only on your screen. They don't change how the fight is calculated, except that moving a whole unit type forward or back changes its line.</p>`;
+    h+='<div class="row">'+sb('All','all')+sb('Front line','line',0)+sb('Mid','line',1)+sb('Rear','line',2)+sb('None','clear')+'</div>';
+    h+='<div class="row">'+kinds.map(k=>sb(U[k].n,'kind',k)).join('')+'</div>';
+    h+='<div class="row">'+sb('Half','frac',.5)+sb('A quarter','frac',.25)+sb('Assign A','assign','A')+sb('Assign B','assign','B')+sb('Assign C','assign','C')+'</div>';
+    h+='<div class="row">'+['A','B','C'].map(s=>sb(`Squad ${s} (${cnt(s)})`,'pick',s,`style="border-color:${SQC[s]}"`)).join('')+sb('Release selected','free')+sb('Reset all','reset')+'</div>'}
+  return h}
 function battlePanel(b,snapB){const S=S_(),me=uid_(),bb=b||snapB;if(!bb)return '';const x=S.c[idx],isA=bb.id===me,isD=x.o===me&&!sess.done,live=!!b;let h='';
   const pa=S.P[bb.id],pd=S.P[bb.def]||S.P[x.o];
   h+=`<p><b style="color:${pa?.color}">${esc_(pa?.name||'?')}</b> attacks <b style="color:${pd?.color||'#aaa'}">${esc_(pd?.name||'defenders')}</b>. Round ${Math.min(RS(),bb.log.length+(live?1:0))} of ${RS()}. ${live?'Each round lasts '+C.dur(RD())+'.':''}</p>`;
@@ -349,12 +361,7 @@ function battlePanel(b,snapB){const S=S_(),me=uid_(),bb=b||snapB;if(!bb)return '
   if((isA||isD)&&live){const from=isA?C.MAP.map((m,i)=>i).filter(j=>j!==idx&&j!==bb.from&&S.c[j].o===me&&sumU(S.c[j].u)>0&&[...C.MAP[j].l,...C.MAP[j].s].includes(bb.to)):reachFrom();
     h+='<h4>Reinforce</h4>'+(from.length?from.map(j=>`<div class="rowl"><span>${esc_(C.MAP[j].n)}: ${fmt(sumU(S.c[j].u))} troops</span>${btn('Send 70%',{k:'go',from:j,to:idx,u:share(S.c[j].u,.7),tac:bb.tac,mode:isA?'assault':'move'})}</div>`).join(''):'<p class="dim">No other country of yours borders this one with troops to spare. Troops need about '+C.dur(2)+' to arrive.</p>')}
   if(isD&&live){h+='<h4>Unit lines</h4>'+KINDS.filter(k=>x.u[k]>0).map(k=>{const L=x.dep?.[k]??LINE[k]??1;return`<div class="rowl"><span>${icon(k)} ${U[k].n} ${fmt(x.u[k])}</span><span class="seg">${['Front','Mid','Rear'].map((n,i)=>btn(n,{k:'deploy',c:idx,u:k,line:i},L===i?'class="main"':'')).join('')}</span></div>`}).join('')}
-  if((isA||isD)&&live){const m=mine(),kinds=KINDS.filter(k=>m.some(e=>e.kind===k)),cnt=s=>m.filter(e=>e.sq===s).length,sb=(l,a,v,c='')=>`<button data-sq="${a}"${v!==undefined?` data-v="${v}"`:''} ${c}>${l}</button>`;
-    h+=`<h4>Squads</h4><p class="dim">Tap your troops on the map to select them (white rings), or use the buttons. Then tap a spot to send them there. Selected: <b>${sel.size}</b>. Squad positions are only on your screen. They don't change how the fight is calculated, except that moving a whole unit type forward or back changes its line.</p>`;
-    h+='<div class="row">'+sb('All','all')+sb('Front line','line',0)+sb('Mid','line',1)+sb('Rear','line',2)+sb('None','clear')+'</div>';
-    h+='<div class="row">'+kinds.map(k=>sb(U[k].n,'kind',k)).join('')+'</div>';
-    h+='<div class="row">'+sb('Half','frac',.5)+sb('A quarter','frac',.25)+sb('Assign A','assign','A')+sb('Assign B','assign','B')+sb('Assign C','assign','C')+'</div>';
-    h+='<div class="row">'+['A','B','C'].map(s=>sb(`Squad ${s} (${cnt(s)})`,'pick',s,`style="border-color:${SQC[s]}"`)).join('')+sb('Release selected','free')+sb('Reset all','reset')+'</div>'}
+  if((isA||isD)&&live)h+=squadsHTML();
   if(!isA&&!isD)h+='<p class="dim">You are watching. Allies can send reinforcements by moving troops here.</p>';
   h+=`<h4>Forces now</h4><p class="dim">Attackers: ${KINDS.filter(k=>bb.atk[k]>0).map(k=>U[k].n+' '+Math.floor(bb.atk[k])).join(', ')||'none'}<br>Defenders: ${KINDS.filter(k=>x.u[k]>0).map(k=>U[k].n+' '+Math.floor(x.u[k])).join(', ')||'none'}</p>`;
   return h}
@@ -374,7 +381,7 @@ function bindInput(){
     if(pts.size===2){const o=[...pts].find(q=>q[0]!==e.pointerId)[1],was=Math.hypot(p[0]-o[0],p[1]-o[1]),is=Math.hypot(e.clientX-o[0],e.clientY-o[1]);if(was&&is){goalZ=clamp(goalZ*is/was,.3,3);cam.z=goalZ}}
     else{cam.x-=dx/cam.z;cam.y-=dy/cam.z;moved+=Math.abs(dx)+Math.abs(dy)}
     pts.set(e.pointerId,[e.clientX,e.clientY])});
-  cv.addEventListener('pointerup',e=>{pts.delete(e.pointerId);if(moved<8&&!pts.size){const r=cv.getBoundingClientRect(),gp=toGrid(e.clientX-r.left,e.clientY-r.top),tx=Math.floor(gp[0]),ty=Math.floor(gp[1]);if(mode==='battle'){if(squadClick(gp))refreshPanel()}else click(tx,ty,e.pointerType)}});
+  cv.addEventListener('pointerup',e=>{pts.delete(e.pointerId);if(moved<8&&!pts.size){const r=cv.getBoundingClientRect(),gp=toGrid(e.clientX-r.left,e.clientY-r.top),tx=Math.floor(gp[0]),ty=Math.floor(gp[1]);if(mode==='battle'){if(squadClick(gp))refreshPanel()}else{const inb=tx>=0&&ty>=0&&tx<BW&&ty<BH;if(!tool&&inb&&mySide()&&squadClick(gp))refreshPanel();else click(tx,ty,e.pointerType)}}});
   cv.addEventListener('pointercancel',e=>pts.delete(e.pointerId));
   cv.addEventListener('pointerleave',()=>{hoverT=null;if(info)info.innerHTML=tool?'Move over the map to see what each tile is worth.':''});
   panel.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;
