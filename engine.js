@@ -1,6 +1,7 @@
 /* Long Conquest rules engine. Pure: the world is rebuilt from everyone's orders. */
 const H=36e5,SEASON=2160;
 const COLORS=['#e6194b','#3cb44b','#ffe119','#4363d8','#f58231','#911eb4','#42d4f4','#f032e6','#bfef45','#fabed4','#469990','#dcbeff','#9a6324','#fffac8','#800000','#aaffc3'];
+const COSTX=30;
 const U={ /* attack, defense, money, metal, oil per move; beats = bonus against */
   inf:{n:'Infantry',a:1,d:1.6,m:10,me:0,o:0,beats:['sf'],role:'Cheap defenders. Only infantry, tanks and special forces can capture land. +30% defending mountains and jungle.'},
   tank:{n:'Tanks',a:9,d:6,m:40,me:10,o:.3,beats:['inf','art'],role:'Breakthrough. +30% on plains and desert, weak in mountains and jungle.'},
@@ -20,6 +21,7 @@ const STANCE={dig:'Dig in',reserve:'Mobile reserve',counter:'Counterattack'};
 const counterOf=tac=>Object.keys(STOPS).find(s=>STOPS[s]===tac);
 const BEATS={frontal:'counter',flank:'dig',blitz:'reserve'},STOPS={dig:'frontal',reserve:'flank',counter:'blitz'};
 const WIDTH={plains:5000,desert:5000,tundra:4000,island:3000,jungle:2200,mountain:2000};
+for(const k in U){U[k].m*=COSTX;U[k].me*=COSTX}
 const value=(k,n)=>n*(U[k].m+2*U[k].me);
 const worth=u=>Object.keys(u).reduce((a,k)=>a+value(k,u[k]),0);
 /* every country starts differently: [wealth 1-5, people 1-5, oil 0-3, metal 0-3] */
@@ -51,7 +53,7 @@ const weatherAt=(i,h)=>WEATHER[Math.floor(rnd('wx',i,Math.floor(h/12))*WEATHER.l
 const pair=(a,b)=>a<b?a+'+'+b:b+'+'+a;
 
 /* base maps: every country has a small local map where buildings go. Where you build decides how hard you are to crack. */
-const BW=24,BH=16,BLD={fac:{n:'Factory',m:200,me:40,max:5,ok:'pfh'},infra:{n:'Infrastructure',m:150,me:20,max:5,ok:'pfh'},fort:{n:'Fort',m:120,me:30,max:4,ok:'pfhm'},trench:{n:'Trench',m:40,me:0,max:6,ok:'pfh'}};
+const BW=24,BH=16,BLD={fac:{n:'Factory',m:200*COSTX,me:40*COSTX,max:5,ok:'pfh'},infra:{n:'Infrastructure',m:150*COSTX,me:20*COSTX,max:5,ok:'pfh'},fort:{n:'Fort',m:120*COSTX,me:30*COSTX,max:4,ok:'pfhm'},trench:{n:'Trench',m:40*COSTX,me:0,max:6,ok:'pfh'}};
 const TMULT={fort:{p:1,f:1.1,h:1.3,m:1.5},trench:{p:1,f:1.25,h:1.15,m:1}};
 const LINE={inf:0,sf:0,tank:1,drone:1,navy:1,art:2,aa:2,jet:2,bmb:2,sub:2},LINEW=[3,1.5,.4];
 const baseCache={};
@@ -195,7 +197,7 @@ function sim(world,players,now,MAP){
     if(q&&q.auto.stance&&!(x.manual>=b.start))x.st=counterOf(b.tac)||x.st;
     const out=BEATS[b.tac]===x.st?1:STOPS[x.st]===b.tac?-1:0;if(out>0)A*=1.3;if(out<0)D*=1.3;
     if(b.focus!=='units')A*=.85;
-    const ra=(A+D)>0?A/(A+D):.5,La=.34*(1-ra),Ld=.34*ra;
+    const ra=(A+D)>0?A/(A+D):.5,rA=D>0?A/D:99,rD=A>0?D/A:99,La=Math.min(1,.34*(1-ra)+Math.max(0,rD-1)*.25),Ld=Math.min(1,.34*ra+Math.max(0,rA-1)*.25);
     b.atk=shrink(b.atk,La,b.dep,'a'+b.key+b.r);x.u=shrink(x.u,Ld,x.dep,'d'+b.key+b.r);
     const dir=approachDir(b.to,b.from,MAP);
     for(const bl of x.blds){const e=exposure(bl.x,bl.y,dir);
@@ -322,16 +324,16 @@ function sim(world,players,now,MAP){
     case'focus':{const b=battles.find(v=>v.id===o.id&&v.key===o.key);if(b&&['units','fort','fac'].includes(o.what))b.focus=o.what;break}
     case'stance':if(x&&x.o===o.id&&STANCE[o.what]){x.st=o.what;x.manual=h}break;
     case'auto':if(AUTO[o.what]&&p.joined!==null)p.auto[o.what]=o.on?1:0;break;
-    case'ambush':if(x&&x.o===o.id&&p.money>=60){p.money-=60;x.ambush=1}break;
+    case'ambush':if(x&&x.o===o.id&&p.money>=60*COSTX){p.money-=60*COSTX;x.ambush=1}break;
     case'strike':strike(o,h);break;
-    case'capital':if(x&&x.o===o.id&&p.money>=200){p.money-=200;p.capital=o.c}break;
-    case'tech':{if(!TECH[o.what])break;const l=tech(o.id,o.what),cost=300*(l+1);if(l<3&&p.money>=cost){p.money-=cost;p.tech[o.what]=l+1}break}
+    case'capital':if(x&&x.o===o.id&&p.money>=200*COSTX){p.money-=200*COSTX;p.capital=o.c}break;
+    case'tech':{if(!TECH[o.what])break;const l=tech(o.id,o.what),cost=300*COSTX*(l+1);if(l<3&&p.money>=cost){p.money-=cost;p.tech[o.what]=l+1}break}
     case'gov':if(GOV[o.what]&&o.what!==p.gov&&h-p.govAt>=24){p.gov=o.what;p.govAt=h;p.morale=Math.max(0,p.morale-10);say(h,`${p.name} is now a ${o.what==='communism'?'communist state':o.what}`)}break;
     case'policy':if(POL[o.what])p.pol[o.what]=!!o.on;break;
-    case'propaganda':if(p.money>=100&&h-p.propAt>=6){p.money-=100;p.propAt=h;p.morale=Math.min(100,p.morale+6);p.weary=Math.max(0,p.weary-8);owned(o.id).forEach(i=>c[i].happy=Math.min(100,c[i].happy+8));
+    case'propaganda':if(p.money>=100*COSTX&&h-p.propAt>=6){p.money-=100*COSTX;p.propAt=h;p.morale=Math.min(100,p.morale+6);p.weary=Math.max(0,p.weary-8);owned(o.id).forEach(i=>c[i].happy=Math.min(100,c[i].happy+8));
       if(other){owned(o.who).forEach(i=>c[i].happy=Math.max(0,c[i].happy-5));say(h,'Foreign propaganda is spreading in your nation',o.who)}}break;
-    case'general':if(GEN[o.what]&&p.gens.length<3&&p.money>=250){p.money-=250;p.gens.push({id:o.n,name:'Gen. '+GNAMES[hash(o.id+o.n)%GNAMES.length],trait:o.what,xp:0,lvl:0})}break;
-    case'loan':if(p.debt<1500){p.debt+=550;p.money+=500}break;
+    case'general':if(GEN[o.what]&&p.gens.length<3&&p.money>=250*COSTX){p.money-=250*COSTX;p.gens.push({id:o.n,name:'Gen. '+GNAMES[hash(o.id+o.n)%GNAMES.length],trait:o.what,xp:0,lvl:0})}break;
+    case'loan':if(p.debt<1500*COSTX){p.debt+=550*COSTX;p.money+=500*COSTX}break;
     case'repay':{const n=Math.min(p.debt,p.money);p.debt-=n;p.money-=n;break}
     case'list':{const R=['money','food','oil','metal'],ga=Math.floor(+o.gamt),wa=Math.floor(+o.wamt);
       if(!R.includes(o.give)||!R.includes(o.want)||o.give===o.want||!(ga>=1)||!(wa>=1)||ga>1e9||wa>1e9||p[o.give]<ga||listings.filter(l=>l.id===o.id).length>=8)break;
@@ -340,7 +342,7 @@ function sim(world,players,now,MAP){
     case'accept':{const i=listings.findIndex(l=>l.key===o.key);if(i<0)break;const l=listings[i];if(l.id===o.id||p[l.want]<l.wamt)break;
       listings.splice(i,1);p[l.want]-=l.wamt;p[l.give]+=l.gamt;const s=P[l.id];if(s)s[l.want]+=l.wamt;
       say(h,`${p.name} traded ${l.gamt} ${l.give} for ${l.wamt} ${l.want} with ${s?s.name:'someone'}`,o.id);if(s)say(h,`${p.name} accepted your offer: you got ${l.wamt} ${l.want}`,l.id);break}
-    case'market':{if(!['food','oil','metal'].includes(o.res)||p.money<150)break;p.money-=150;p.market++;
+    case'market':{if(!['food','oil','metal'].includes(o.res)||p.money<150*COSTX)break;p.money-=150*COSTX;p.market++;
       if(rnd('bm',o.id,o.n)<.15)say(h,'The black market dealer took your money and vanished',o.id);else{p[o.res]+=60;say(h,`Black market delivered 60 ${o.res}`,o.id)}break}
     case'pows':{const n=p.pows[o.who]||0;if(!n||!q)break;delete p.pows[o.who];
       if(o.act==='return'){p.weary=Math.max(0,p.weary-10);const cap=q.capital;if(cap!==null&&c[cap].o===o.who)addUnits(c[cap],{inf:n});say(h,`${p.name} returned ${n} prisoners to ${q.name}`)}
@@ -355,7 +357,7 @@ function sim(world,players,now,MAP){
     case'give':if(other&&['money','food','oil','metal'].includes(o.res)){const n=Math.min(Math.floor(o.amt),Math.floor(p[o.res]));if(n>0){p[o.res]-=n;q[o.res]+=n;say(h,`${p.name} sent you ${n} ${o.res}`,o.who)}}break;
     case'propose':if(['nukes','ceasefire','sanction'].includes(o.type)&&(o.type!=='sanction'||other)&&!council.some(v=>!v.done&&v.by===o.id))council.push({id:o.id+':'+o.n,by:o.id,type:o.type,who:o.who,t:h,votes:{[o.id]:true}});break;
     case'vote':{const v=council.find(v=>v.id===o.prop&&!v.done);if(v)v.votes[o.id]=!!o.yes;break}
-    case'spy':{if(!other||p.money<100||h-p.spyAt<2)break;p.money-=100;p.spyAt=h;
+    case'spy':{if(!other||p.money<100*COSTX||h-p.spyAt<2)break;p.money-=100*COSTX;p.spyAt=h;
       const odds=.55+.12*(tech(o.id,'intel')-tech(o.who,'intel'))+(q.pol.censorship?.15:0);
       if(rnd('spy',o.id,o.n)>odds){say(h,`Your spies were caught`,o.id);say(h,`You caught a spy from ${p.name}`,o.who);break}
       const lands=owned(o.who);
@@ -394,9 +396,9 @@ function sim(world,players,now,MAP){
       if(a.repair)for(const b of x.blds)if(b.hp<1)b.hp=Math.min(1,b.hp+.08);
       if(!hostile)continue;
       if(a.guard){const cap=60+35*x.infra+25*hostile+x.pop*.5;if((x.u.inf||0)<cap)x.u.inf=Math.min(cap,(x.u.inf||0)+4+3*hostile)}
-      if(a.ambush&&!x.ambush&&p.money>=260){p.money-=60;x.ambush=1}
+      if(a.ambush&&!x.ambush&&p.money>=260*COSTX){p.money-=60*COSTX;x.ambush=1}
       if(a.recruit&&p.money>=400){const n=Math.min(40,Math.floor((p.money-300)*.2/U.inf.m));if(n>0){p.money-=n*U.inf.m;x.u.inf=(x.u.inf||0)+n}}}
-    if(a.tech){const k=Object.keys(TECH).filter(k=>tech(id,k)<3).sort((u,v)=>tech(id,u)-tech(id,v))[0];if(k){const cost=300*(tech(id,k)+1);if(p.money>=cost*2){p.money-=cost;p.tech[k]=tech(id,k)+1}}}}
+    if(a.tech){const k=Object.keys(TECH).filter(k=>tech(id,k)<3).sort((u,v)=>tech(id,u)-tech(id,v))[0];if(k){const cost=300*COSTX*(tech(id,k)+1);if(p.money>=cost*2){p.money-=cost;p.tech[k]=tech(id,k)+1}}}}
   function tick(h){
     const day=Math.floor(h/24),season=seasonAt(h);
     for(const v of council)if(!v.done&&h-v.t>=12){v.done=true;pass(v,h)}
@@ -457,4 +459,4 @@ function sim(world,players,now,MAP){
   Object.keys(P).filter(id=>P[id].joined!==null).sort((a,b)=>P[a].joined-P[b].joined||(a<b?-1:1)).forEach((id,i)=>{P[id].color=COLORS[i]||`hsl(${Math.round(i*137.5)%360} 75% 60%)`;const lands=owned(id);P[id].inc=lands.length?income(id,lands,end):null});
   return{c,P,fx,moves,battles,listings,round:ROUND,rounds:ROUNDS,news,chat,reports,treaty,offers,wars,council,complaints:events,h:end,over:gh(now)>=SEASON,nukeBan,ceasefire,friends,has,pair};
 }
-if(typeof module!=='undefined')module.exports={AUTO,coverOf,tileAt,TMULT,baseMap,approachDir,exposure,defMult,BLD,BW,BH,LINE,LINEW,sim,stats,underdog,worth,TACTIC,STANCE,COLORS,U,MOBILE,H,TECH,GOV,POL,GEN,ACH,weatherAt,seasonAt,SEASON};
+if(typeof module!=='undefined')module.exports={COSTX,AUTO,coverOf,tileAt,TMULT,baseMap,approachDir,exposure,defMult,BLD,BW,BH,LINE,LINEW,sim,stats,underdog,worth,TACTIC,STANCE,COLORS,U,MOBILE,H,TECH,GOV,POL,GEN,ACH,weatherAt,seasonAt,SEASON};

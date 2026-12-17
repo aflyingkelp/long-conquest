@@ -61,6 +61,7 @@ function spawn(side,k,instant){const air=AIR.includes(k),sea=SEAK.includes(k),di
   const e={side,kind:k,line:(side==='a'?sess.dep:sess.ddep)?.[k]??LINE[k]??1,x:from[0],y:from[1],home:[CX,CY],ph:Math.random()*TAU,cool:Math.random()*1.5,flash:0,air,sea,age:0,face:rn(ents.length)>.5?1:-1,dying:0};
   if(instant)e.x=e.y=NaN;ents.push(e);return e}
 const BDESC={fac:'Makes money and metal for this country. If the enemy captures it you lose the output, so hide it behind mountains, water and forts.',infra:'Roads and power. Troops arrive faster and income goes up a little. Cheap and safe to put near the middle.',fort:'Defenders inside get a big defense bonus against attacks coming from the side it faces. Best on hills, facing the enemy. Artillery and bombers hurt it most.',trench:'A cheap line of dug-in troops. Slows the enemy and cuts their losses on your side. Works best facing the enemy.',demolish:'Removes a building and gives back half the cost.'};
+const C_X=()=>typeof COSTX==='number'?COSTX:1;
 const SQC={A:'#ffd23f',B:'#4ad8ff',C:'#ff6bd6'};
 function mySide(){const S=S_();if(!sess||sess.done)return null;const x=S.c[idx];if(sess.b&&sess.b.id===uid_())return'a';if(x.o===uid_())return'd';return null}
 const mine=()=>{const s=mySide();return s?ents.filter(e=>e.side===s&&!e.dying&&!e.gone):[]};
@@ -327,7 +328,7 @@ const btn=(l,o,x='')=>`<button data-o="${esc_(JSON.stringify(o))}" ${x}>${esc_(l
 function panelHTML(){const S=S_(),x=S.c[idx],me=S.P[uid_()],own=x.o===uid_(),see=C.visible(idx),m=C.MAP[idx],b=sess.b||(sess.done?null:null),snapB=sess.snap;let h='';
   h+=`<div class="bh"><b>${esc_(m.n)}</b><span class="dim">${x.o?esc_(S.P[x.o]?.name||'?'):'Unclaimed'}${own?' (you)':''}</span><button data-c="close" class="x" aria-label="Close">✕</button></div>`;
   if(mode==='battle')return h+battlePanel(b,snapB);
-  const spyB=x.o&&x.o!==uid_()?`<div class="row">${btn('Send spies (100 money)',{k:'spy',who:x.o,op:'scout'})}</div><p class="dim">Spies show their base and troops for 24 hours. Border countries are always visible.</p>`:'';
+  const spyB=x.o&&x.o!==uid_()?`<div class="row">${btn('Send spies ('+100*C_X()+' money)',{k:'spy',who:x.o,op:'scout'})}</div><p class="dim">Spies show their base and troops for 24 hours. Border countries are always visible.</p>`:'';
   if(!see)return h+'<p class="dim">Fog of war. Get a border next to it or send spies to see their base.</p>'+spyB;
   const need=own&&!!me;
   if(need){h+=`<p class="dim">Money ${Math.floor(me.money)}, metal ${Math.floor(me.metal)}. Where you build matters: forts and trenches work best on hills and facing the enemy. Factories survive best behind mountains and water.</p>`;

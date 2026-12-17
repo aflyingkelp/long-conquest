@@ -54,9 +54,9 @@ function nationTab(){
   h+=h3('Autopilot while you are away')+p_('These run on their own every game hour, even when you are offline.','dim')+Object.entries(AUTO).map(([k,d])=>trow(`<button class="tog" aria-pressed="${!!me.auto[k]}" aria-label="${k}" data-o='${JSON.stringify({k:'auto',what:k,on:!me.auto[k]})}'></button>`,`<span>${d}</span>`)).join('');
   h+=h3('Government')+p_(GOV[me.gov],'dim')+row(...Object.keys(GOV).map(g=>btn(g,{k:'gov',what:g},g===me.gov?'class="main"':'')));
   h+=h3('Policies')+Object.entries(POL).map(([k,d])=>row(btn(me.pol[k]?'On':'Off',{k:'policy',what:k,on:!me.pol[k]},me.pol[k]?'class="main"':''),`<span>${d}</span>`)).join('');
-  h+=h3('Tech tree')+Object.entries(TECH).map(([k,d])=>{const l=me.tech[k]||0;return row(btn(l<3?`Level ${l+1} (${300*(l+1)})`:'Max',{k:'tech',what:k},l<3?'':'disabled'),`<span>${d}, now ${l}</span>`)}).join('');
-  h+=h3('Generals')+list(me.gens.map(g=>`${g.name}, ${g.trait}, level ${g.lvl}`))+row(...Object.entries(GEN).map(([k,d])=>btn('Hire '+d+' 250',{k:'general',what:k})));
-  h+=h3('Home front and money')+row(btn('Propaganda (100)',{k:'propaganda'}),btn('Borrow 500',{k:'loan'}),btn('Repay debt',{k:'repay'}));
+  h+=h3('Tech tree')+Object.entries(TECH).map(([k,d])=>{const l=me.tech[k]||0;return row(btn(l<3?`Level ${l+1} (${300*COSTX*(l+1)})`:'Max',{k:'tech',what:k},l<3?'':'disabled'),`<span>${d}, now ${l}</span>`)}).join('');
+  h+=h3('Generals')+list(me.gens.map(g=>`${g.name}, ${g.trait}, level ${g.lvl}`))+row(...Object.entries(GEN).map(([k,d])=>btn('Hire '+d+' '+250*COSTX,{k:'general',what:k})));
+  h+=h3('Home front and money')+row(btn('Propaganda ('+100*COSTX+')',{k:'propaganda'}),btn('Borrow '+500*COSTX,{k:'loan'}),btn('Repay debt',{k:'repay'}));
   const pw=Object.entries(me.pows).filter(([,n])=>n);
   h+=h3('Prisoners of war')+list(pw.map(([id,n])=>`${n} from ${who(id)} ${btn('Return them',{k:'pows',who:id,act:'return'})} ${btn('Make them work',{k:'pows',who:id,act:'work'})}`));
   return h;
@@ -72,7 +72,7 @@ function diploTab(){
     row(`<select id="res_${p.id}" aria-label="Resource">${['money','food','oil','metal'].map(r=>opt(r,r)).join('')}</select>`,`<input type="number" id="give_${p.id}" value="50" min="1" aria-label="Amount">`,`<button data-a="give" data-who="${esc(p.id)}">Send aid</button>`)+'</div>'}).join(''):p_('No other nations yet.','dim'));
   h+=h3('World council')+(S.nukeBan?p_('Nukes are banned.'):'')+(S.ceasefire>S.h?p_(`Ceasefire for ${dur(S.ceasefire-S.h)}.`):'')+row(btn('Propose nuke ban',{k:'propose',type:'nukes'}),btn('Propose ceasefire',{k:'propose',type:'ceasefire'}),...others.map(p=>btn('Propose sanctioning '+p.name,{k:'propose',type:'sanction',who:p.id})));
   h+=list(S.council.filter(v=>!v.done).map(v=>`${who(v.by)}: ${v.type} ${v.who?who(v.who):''} closes in ${dur(12-(S.h-v.t))} ${btn('Yes',{k:'vote',prop:v.id,yes:true})} ${btn('No',{k:'vote',prop:v.id,yes:false})}`));
-  h+=h3('Spies (100 per mission)')+others.map(p=>row(`<span>${who(p.id)}</span>`,...[['scout','Scout'],['sabotage','Sabotage'],['assassinate','Assassinate'],['decode','Break codes']].map(([op,l])=>btn(l,{k:'spy',who:p.id,op})))).join('');
+  h+=h3('Spies ('+100*COSTX+' per mission)')+others.map(p=>row(`<span>${who(p.id)}</span>`,...[['scout','Scout'],['sabotage','Sabotage'],['assassinate','Assassinate'],['decode','Break codes']].map(([op,l])=>btn(l,{k:'spy',who:p.id,op})))).join('');
   return h;
 }
 
@@ -91,7 +91,7 @@ function marketTab(){
   const L=S.listings||[],mine=L.filter(l=>l.id===uid),rest=L.filter(l=>l.id!==uid);
   h+=h3('Open offers')+(rest.length?rest.map(l=>row(`<span><b>${who(l.id)}</b> gives ${l.gamt} ${l.give} for ${l.wamt} ${l.want}</span>`,btn('Accept',{k:'accept',key:l.key},me[l.want]>=l.wamt?'class="main"':'disabled'))).join(''):p_('No offers from others yet.','dim'));
   h+=h3('Your offers')+(mine.length?mine.map(l=>row(`<span>${l.gamt} ${l.give} for ${l.wamt} ${l.want}</span>`,btn('Cancel',{k:'cancel',key:l.key}))).join(''):p_('You have none posted.','dim'));
-  h+=h3('Black market')+p_('Costs 150 money. 15% of the time the dealer disappears with it.','dim')+row(...['food','oil','metal'].map(r=>btn(`60 ${r}`,{k:'market',res:r})));
+  h+=h3('Black market')+p_('Costs '+150*COSTX+' money. 15% of the time the dealer disappears with it.','dim')+row(...['food','oil','metal'].map(r=>btn(`60 ${r}`,{k:'market',res:r})));
   return h;
 }
 function chatTab(){
@@ -243,7 +243,14 @@ async function enter(session){
   if(!session){ready=false;preview();$('note').textContent='Sign in or create an account to play.';return}
   uid=session.user.id;await refresh();
 }
-function start(){
+let presCh=null,here={};
+function goOnline(){if(presCh||!sb||!window.supabase)return;try{
+  presCh=sb.channel('lc-online',{config:{presence:{key:uid}}});
+  presCh.on('presence',{event:'sync'},()=>{here={};const st=presCh.presenceState();for(const k in st)here[k]=st[k][0]?.name||'?';const b=$('online');b.hidden=false;b.textContent='Online: '+Object.keys(here).length;if(!$('onl').hidden)showOnline()})
+   .subscribe(s=>{if(s==='SUBSCRIBED')presCh.track({name:profiles[uid]?.name||'Player'})})}catch(e){}}
+function showOnline(){const box=$('onl');box.innerHTML='<b>Online now</b>'+Object.entries(here).map(([id,n])=>`<div>${esc(n)}${id===uid?' (you)':''}</div>`).join('')}
+{const d=document.createElement('div');d.id='onl';d.hidden=true;document.body.append(d);$('online').onclick=()=>{d.hidden=!d.hidden;if(!d.hidden)showOnline()}}
+function start(){goOnline();
   const tutorial=/[?&]tutorial/.test(location.search);
   if(location.search.includes('practice')||tutorial||!window.supabase){ready=true;owner=!tutorial;if(tutorial){world={start:Date.now()-5000,speed:1200,banned:[],hall:[]};$('learn').hidden=true}$('auth').hidden=true;$('game').hidden=false;$('note').textContent=tutorial?'Test world: nothing here is saved.':'Practice mode: nothing here is saved or shared.';render(true);if(tutorial)Tut.begin();return}
   preview();

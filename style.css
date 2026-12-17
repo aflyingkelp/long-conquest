@@ -165,3 +165,4 @@ ul{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:320px;over
 #app.bigmap #stage{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
 #app.bigmap #side{display:none}
 @media(prefers-reduced-motion:reduce){.toast{animation-duration:9s}@keyframes toast{0%,90%{opacity:1}100%{opacity:0}}#alert button,.tut-hl{animation:none}}
+#online{padding:7px 12px;border-radius:8px;font:700 13px var(--cond);color:#bfe;background:#0b2a22;border:1px solid #2f7a62;cursor:pointer;margin-left:auto}#online~#learn{margin-left:8px}#onl{position:fixed;top:56px;right:12px;z-index:50;min-width:160px;padding:10px 14px;border-radius:10px;background:#0a1420ee;border:1px solid #35506e;color:#dfe8f2;font-size:14px}#onl div{padding:2px 0}
